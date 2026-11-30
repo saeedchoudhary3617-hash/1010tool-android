@@ -3,7 +3,7 @@
  * 100% Client-side, Secure, Privacy-First
  */
 
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.8.0';
 const SB_URL = 'https://cdtxhdhhenhibzgcycqf.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNkdHhoZGhoZW5oaWJ6Z2N5Y3FmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ2NDI2MzcsImV4cCI6MjExMDIxODYzN30.MkS0biIE4JKzjYQ1aTqM5THLE_Ke_uNReVeDa-lPikE';
 const SB_FILES = SB_URL + '/storage/v1/object/public/apks/';
@@ -334,6 +334,7 @@ function copyDebugLogs() {
 
 // Global state
 let files = {
+    pdfeditor: null,
     annotate: null,
     ocr: null,
     merge: [],
@@ -5169,6 +5170,7 @@ function handleGlobalFileDrop(file) {
     if (isPdf) {
         if (icon) icon.innerHTML = '<svg class="upload-icon-svg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
         candidateButtons = [
+            { id: 'pdfeditor', label: '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg> PDF Editor' },
             { id: 'compress', label: '<svg class="icon-svg" viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg> Compress PDF' },
             { id: 'split', label: '<svg class="icon-svg" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg> Split Pages' },
             { id: 'merge', label: '<svg class="icon-svg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg> Merge PDFs' },
@@ -5220,6 +5222,8 @@ function launchWithDroppedFile(toolId) {
             handleCropUpload({ files: [file] });
         } else if (toolId === 'resizeimg' && typeof handleResizeUpload === 'function') {
             handleResizeUpload({ files: [file] });
+        } else if (toolId === 'pdfeditor' && typeof handlePdfEditorUpload === 'function') {
+            handlePdfEditorUpload({ files: [file] });
         } else if (toolId === 'passport' && typeof handlePassportUpload === 'function') {
             handlePassportUpload({ files: [file] });
         } else if (toolId === 'wordcount') {

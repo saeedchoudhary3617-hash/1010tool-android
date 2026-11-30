@@ -1,11 +1,12 @@
-const CACHE_NAME = '1010tool-v6';
+const CACHE_NAME = '1010tool-v7';
 const MODEL_CACHE_NAME = '1010tool-models-v1';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './js/app.js',
-  './js/passport-studio.js'
+  './js/passport-studio.js',
+  './js/pdf-editor.js'
 ];
 
 function isCacheableMediaPipeRequest(url) {
