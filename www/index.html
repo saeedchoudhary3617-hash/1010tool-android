@@ -3655,7 +3655,10 @@
           .ps-size-preset-item:active,
           .ps-nudge-btn:active,
           .pe-btn:active,
-          .pe-file-trigger:active {
+          .pe-file-trigger:active,
+          .pe-tool-btn:active,
+          .pe-mode-btn:active,
+          .pe-page-retry-btn:active {
             transform: none !important;
             box-shadow: none !important;
             opacity: 0.85;
@@ -4604,34 +4607,326 @@
           gap: 6px;
           touch-action: manipulation;
         }
-        .pe-stage-area {
-          min-height: 240px;
-          padding: 20px 14px;
-          background: var(--bg);
+        /* ===== PDF Viewer & Rendering Engine ===== */
+        .pe-viewer-frame {
+          display: flex;
+          flex-direction: column;
+          width: 100%;
+          max-width: 100%;
           border: 1.5px solid var(--border);
           border-radius: var(--radius);
+          background: var(--bg);
+          box-shadow: var(--shadow-sm);
+          overflow: clip;
+        }
+        .pe-viewer-toolbar {
+          position: sticky;
+          top: 0;
+          z-index: 20;
           display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px;
+          padding: 8px;
+          background: var(--surface);
+          border-bottom: 1.5px solid var(--border);
+          width: 100%;
+        }
+        .pe-toolbar-group {
+          display: inline-flex;
+          align-items: center;
+          flex-wrap: nowrap;
+          gap: 4px;
+          max-width: 100%;
+        }
+        .pe-tool-btn {
+          min-width: 44px;
+          min-height: 44px;
+          padding: 6px 8px;
+          border-radius: var(--radius-sm);
+          border: 1px solid var(--border);
+          background: var(--bg);
+          color: var(--text);
+          font-family: var(--font-mono);
+          font-size: 0.78rem;
+          font-weight: 700;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 4px;
+          touch-action: manipulation;
+          white-space: nowrap;
+          flex-shrink: 0;
+        }
+        .pe-tool-btn svg {
+          width: 16px;
+          height: 16px;
+          stroke: currentColor;
+          fill: none;
+          stroke-width: 2;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+          flex-shrink: 0;
+        }
+        .pe-tool-btn:disabled {
+          opacity: 0.42;
+          cursor: not-allowed;
+        }
+        .pe-zoom-readout {
+          min-width: 58px;
+          padding: 6px 8px;
+          font-size: 0.75rem;
+          letter-spacing: -0.01em;
+        }
+        .pe-page-jump {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          min-height: 44px;
+          padding: 0 6px;
+          border-radius: var(--radius-sm);
+          border: 1px solid var(--border);
+          background: var(--input-bg);
+          color: var(--text);
+          font-family: var(--font-mono);
+          font-size: 0.78rem;
+          font-weight: 600;
+        }
+        .pe-page-input {
+          width: 40px;
+          min-height: 36px;
+          padding: 2px 3px;
+          border: none;
+          border-bottom: 1.5px solid var(--border);
+          background: transparent;
+          color: var(--text);
+          font-family: var(--font-mono);
+          font-size: 0.82rem;
+          font-weight: 700;
+          text-align: center;
+          outline: none;
+          border-radius: 0;
+        }
+        .pe-page-input:focus {
+          border-bottom-color: var(--accent);
+        }
+        .pe-page-sep,
+        .pe-page-total {
+          color: var(--text-light);
+          font-size: 0.76rem;
+          white-space: nowrap;
+        }
+        .pe-mode-switch {
+          display: inline-flex;
+          align-items: center;
+          border: 1px solid var(--border);
+          border-radius: var(--radius-sm);
+          background: var(--bg);
+          padding: 2px;
+          gap: 2px;
+        }
+        .pe-mode-btn {
+          min-height: 40px;
+          min-width: 44px;
+          padding: 6px 8px;
+          border: 1px solid transparent;
+          border-radius: 4px;
+          background: transparent;
+          color: var(--text-light);
+          font-family: var(--font-mono);
+          font-size: 0.72rem;
+          font-weight: 700;
+          cursor: pointer;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 4px;
+          touch-action: manipulation;
+          white-space: nowrap;
+        }
+        .pe-mode-btn svg {
+          width: 14px;
+          height: 14px;
+          stroke: currentColor;
+          fill: none;
+          stroke-width: 2;
+          stroke-linecap: round;
+          stroke-linejoin: round;
+          flex-shrink: 0;
+        }
+        .pe-mode-btn.active {
+          background: var(--accent);
+          color: #FAF8F5;
+          border-color: var(--accent);
+        }
+        .pe-edit-mode-hint {
+          display: none;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 6px;
+          padding: 6px 10px;
+          background: var(--accent-light);
+          border-bottom: 1px solid var(--accent);
+          color: var(--text);
+          font-family: var(--font-mono);
+          font-size: 0.7rem;
+          line-height: 1.35;
+        }
+        .pe-edit-mode-hint.visible {
+          display: flex;
+        }
+        .pe-viewer-scroll {
+          position: relative;
+          width: 100%;
+          height: clamp(380px, 64vh, 720px);
+          overflow: auto;
+          -webkit-overflow-scrolling: touch;
+          overscroll-behavior: contain;
+          background: rgba(23, 22, 20, 0.06);
+          touch-action: pan-x pan-y;
+          padding: 12px 10px 18px;
+        }
+        .dark .pe-viewer-scroll {
+          background: rgba(0, 0, 0, 0.34);
+        }
+        .pe-pages-container {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 16px;
+          width: max-content;
+          min-width: 100%;
+          transform-origin: 0 0;
+          will-change: transform;
+        }
+        .pe-page-slot {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .pe-page-sheet {
+          position: relative;
+          background: #FFFFFF;
+          border: 1px solid var(--border);
+          border-radius: 3px;
+          box-shadow: 0 2px 8px rgba(23, 22, 20, 0.12), var(--shadow-sm);
+          overflow: hidden;
+          transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .dark .pe-page-sheet {
+          border-color: rgba(255, 255, 255, 0.14);
+          box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+        }
+        .pe-page-slot.pe-active-page .pe-page-sheet {
+          border-color: var(--accent);
+          box-shadow: 0 0 0 1.5px var(--accent), 0 4px 14px rgba(23, 22, 20, 0.16);
+        }
+        .pe-page-canvas {
+          display: block;
+          width: 100%;
+          height: 100%;
+          opacity: 0;
+          transition: opacity 0.14s ease;
+        }
+        .pe-page-sheet.pe-rendered .pe-page-canvas {
+          opacity: 1;
+        }
+        .pe-annotation-layer {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          z-index: 3;
+          pointer-events: none;
+          touch-action: auto;
+          user-select: none;
+          -webkit-user-select: none;
+        }
+        /* Strictly apply touch-action: none ONLY to the active editing page area */
+        .pe-page-sheet.pe-editing-active .pe-annotation-layer {
+          pointer-events: auto;
+          touch-action: none;
+          cursor: crosshair;
+          box-shadow: inset 0 0 0 2px rgba(185, 79, 55, 0.45);
+        }
+        .pe-page-skeleton {
+          position: absolute;
+          inset: 0;
+          z-index: 2;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          padding: 16px;
+          background: linear-gradient(110deg, #F6F3EC 25%, #EFEAE0 50%, #F6F3EC 75%);
+          background-size: 200% 100%;
+          animation: peShimmer 1.3s ease-in-out infinite;
+          color: #655E57;
+          font-family: var(--font-mono);
+          font-size: 0.74rem;
+          pointer-events: none;
+        }
+        .pe-page-sheet.pe-rendered .pe-page-skeleton,
+        .pe-page-sheet.pe-has-error .pe-page-skeleton {
+          display: none;
+        }
+        @keyframes peShimmer {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        .pe-page-error {
+          position: absolute;
+          inset: 0;
+          z-index: 4;
+          display: none;
           flex-direction: column;
           align-items: center;
           justify-content: center;
           text-align: center;
           gap: 10px;
+          padding: 18px;
+          background: var(--surface);
+          color: var(--text);
         }
-        .pe-stage-badge {
+        .pe-page-sheet.pe-has-error .pe-page-error {
+          display: flex;
+        }
+        .pe-page-error-msg {
+          font-size: 0.82rem;
+          color: var(--error);
+          max-width: 260px;
+          line-height: 1.4;
+        }
+        .pe-page-retry-btn {
+          min-height: 44px;
+          padding: 8px 14px;
+          border-radius: var(--radius-sm);
+          border: 1px solid var(--text);
+          background: var(--bg);
+          color: var(--text);
           font-family: var(--font-mono);
-          font-size: 0.74rem;
+          font-size: 0.76rem;
           font-weight: 700;
-          color: var(--accent);
-          background: var(--accent-light);
-          border: 1px solid var(--accent);
-          border-radius: 4px;
-          padding: 4px 10px;
+          cursor: pointer;
+          touch-action: manipulation;
         }
-        .pe-stage-note {
-          font-size: 0.84rem;
-          color: var(--text-light);
-          max-width: 360px;
-          line-height: 1.45;
+        .pe-page-caption {
+          font-family: var(--font-mono);
+          font-size: 0.7rem;
+          color: var(--text-muted);
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .pe-page-slot.pe-active-page .pe-page-caption {
+          color: var(--accent);
+          font-weight: 700;
         }
         .pe-tool-slots-card {
           background: var(--surface);
@@ -4673,13 +4968,33 @@
           gap: 6px;
           text-align: center;
         }
+        @media (max-width: 420px) {
+          .pe-viewer-toolbar {
+            padding: 6px;
+            gap: 5px;
+          }
+          .pe-tool-btn {
+            min-width: 44px;
+            padding: 6px;
+          }
+          .pe-zoom-readout {
+            min-width: 52px;
+            padding: 6px 5px;
+          }
+          .pe-viewer-scroll {
+            padding: 10px 6px 16px;
+            height: clamp(360px, 60vh, 660px);
+          }
+        }
         @media (hover: hover) {
           .pe-file-trigger:not(.pe-secondary):hover {
             background: var(--accent-hover);
             border-color: var(--accent-hover);
           }
           .pe-file-trigger.pe-secondary:hover,
-          .pe-btn:hover {
+          .pe-btn:hover,
+          .pe-tool-btn:not(:disabled):hover,
+          .pe-page-retry-btn:hover {
             background: var(--surface-hover);
             border-color: var(--text);
           }
@@ -5117,9 +5432,67 @@
                         </label>
                     </div>
 
-                    <div id="pe-stage-area" class="pe-stage-area" aria-label="PDF editor canvas stage">
-                        <span id="pe-stage-page-badge" class="pe-stage-badge">Page 1 / 1</span>
-                        <p class="pe-stage-note">Document loaded locally in memory with bundled PDF engines. The page viewer and editing tools will attach to this stage next.</p>
+                    <!-- Real PDF Viewer & Rendering Stage -->
+                    <div id="pe-viewer-frame" class="pe-viewer-frame" aria-label="PDF document viewer">
+                        <!-- Sticky Top Control Bar -->
+                        <div id="pe-viewer-toolbar" class="pe-viewer-toolbar" role="toolbar" aria-label="PDF viewer controls">
+                            <!-- Page Navigation -->
+                            <div class="pe-toolbar-group" aria-label="Page navigation">
+                                <button type="button" id="pe-prev-page-btn" class="pe-tool-btn" aria-label="Previous page" title="Previous page" disabled>
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                                </button>
+                                <label class="pe-page-jump" aria-label="Page number">
+                                    <input type="text" id="pe-page-input" class="pe-page-input" inputmode="numeric" pattern="[0-9]*" value="1" aria-label="Current page number" />
+                                    <span class="pe-page-sep" aria-hidden="true">/</span>
+                                    <span id="pe-page-total" class="pe-page-total">1</span>
+                                </label>
+                                <button type="button" id="pe-next-page-btn" class="pe-tool-btn" aria-label="Next page" title="Next page" disabled>
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                                </button>
+                            </div>
+
+                            <!-- Zoom Controls (50% - 400%, Default Fit to Width) -->
+                            <div class="pe-toolbar-group" aria-label="Zoom controls">
+                                <button type="button" id="pe-zoom-out-btn" class="pe-tool-btn" aria-label="Zoom out" title="Zoom out">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                </button>
+                                <button type="button" id="pe-zoom-fit-btn" class="pe-tool-btn pe-zoom-readout" aria-label="Reset zoom to Fit Width" title="Tap to Fit Width">100%</button>
+                                <button type="button" id="pe-zoom-in-btn" class="pe-tool-btn" aria-label="Zoom in" title="Zoom in">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                </button>
+                            </div>
+
+                            <!-- Per-Page Rotation & Touch Mode -->
+                            <div class="pe-toolbar-group" aria-label="Page rotation and touch mode">
+                                <button type="button" id="pe-rotate-left-btn" class="pe-tool-btn" aria-label="Rotate current page left 90 degrees" title="Rotate page -90°">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+                                </button>
+                                <button type="button" id="pe-rotate-right-btn" class="pe-tool-btn" aria-label="Rotate current page right 90 degrees" title="Rotate page +90°">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+                                </button>
+                                <div class="pe-mode-switch" role="group" aria-label="Touch interaction mode">
+                                    <button type="button" id="pe-mode-hand-btn" class="pe-mode-btn active" aria-pressed="true" aria-label="Hand mode for scrolling and pinch zoom" title="Hand mode">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.3L3.3 17a2 2 0 0 1 2.8-2.8L8 16"/></svg>
+                                        <span>Hand</span>
+                                    </button>
+                                    <button type="button" id="pe-mode-edit-btn" class="pe-mode-btn" aria-pressed="false" aria-label="Editing mode for page touch interaction" title="Edit touch mode">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+                                        <span>Edit</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Subtle Edit Mode Touch Status -->
+                        <div id="pe-edit-mode-hint" class="pe-edit-mode-hint" role="status" aria-live="polite">
+                            <span id="pe-edit-mode-text">Edit touch active on Page 1</span>
+                            <span>Tap another page or switch to Hand to scroll</span>
+                        </div>
+
+                        <!-- Vertically Scrollable PDF Page Stack -->
+                        <div id="pe-viewer-scroll" class="pe-viewer-scroll" tabindex="0" aria-label="Scrollable PDF pages">
+                            <div id="pe-pages-container" class="pe-pages-container"></div>
+                        </div>
                     </div>
                 </div>
 
