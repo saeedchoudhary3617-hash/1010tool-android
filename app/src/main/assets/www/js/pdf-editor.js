@@ -28,8 +28,11 @@
         currentPage: 1,
         zoomPercent: DEFAULT_ZOOM,
         interactionMode: 'hand', // 'hand' | 'edit'
+        activeTool: 'hand', // 'hand' | 'text'
         isLoaded: false,
-        defaultPageMetrics: { rawWidth: 612, rawHeight: 792, intrinsicRotation: 0 },
+        docModel: null,
+        history: null,
+        defaultPageMetrics: { rawWidth: 612, rawHeight: 792, intrinsicRotation: 0, cropBox: { x: 0, y: 0, width: 612, height: 792 } },
         pageSlots: [], // 1-indexed array of page slot descriptors
         activeRenders: 0,
         renderQueue: [],
@@ -274,11 +277,36 @@
             editBtn.classList.toggle('active', isEdit);
             editBtn.setAttribute('aria-pressed', String(isEdit));
         }
+
+        const toolHandBtn = document.getElementById('pe-tool-hand-btn');
+        const toolTextBtn = document.getElementById('pe-tool-text-btn');
+        const undoBtn = document.getElementById('pe-undo-btn');
+        const redoBtn = document.getElementById('pe-redo-btn');
+        const exportBtn = document.getElementById('pe-export-btn');
+
+        if (toolHandBtn) {
+            const onHand = state.activeTool === 'hand';
+            toolHandBtn.classList.toggle('active', onHand);
+            toolHandBtn.setAttribute('aria-pressed', String(onHand));
+            toolHandBtn.disabled = !loaded;
+        }
+        if (toolTextBtn) {
+            const onText = state.activeTool === 'text';
+            toolTextBtn.classList.toggle('active', onText);
+            toolTextBtn.setAttribute('aria-pressed', String(onText));
+            toolTextBtn.disabled = !loaded;
+        }
+        if (undoBtn) undoBtn.disabled = !loaded || !canUndo();
+        if (redoBtn) redoBtn.disabled = !loaded || !canRedo();
+        if (exportBtn) exportBtn.disabled = !loaded;
+
         if (editHint) {
             editHint.classList.toggle('visible', loaded && isEdit);
         }
         if (editHintText) {
-            editHintText.textContent = `Edit touch active on Page ${state.currentPage}`;
+            editHintText.textContent = state.activeTool === 'text'
+                ? `Text mode on Page ${state.currentPage} · Tap page to add text`
+                : `Edit touch active on Page ${state.currentPage}`;
         }
     }
 
@@ -335,6 +363,8 @@
 
     function releasePageCanvas(slot) {
         if (!slot) return;
+        slot.renderGen = (slot.renderGen || 0) + 1;
+        slot.renderingKey = '';
         if (slot.renderTask) {
             try { slot.renderTask.cancel(); } catch (_) {}
             slot.renderTask = null;
@@ -356,7 +386,7 @@
         slot.renderedKey = '';
         slot.renderState = 'idle';
         if (slot.sheetEl) {
-            slot.sheetEl.classList.remove('pe-rendered', 'pe-has-error');
+            slot.sheetEl.classList.remove('pe-rendered', 'pe-has-error', 'pe-is-blank-page');
         }
         if (hadBitmap) {
             emitViewerEvent('page-released', { pageNum: slot.pageNum });
@@ -367,11 +397,57 @@
         if (!slot || !slot.sheetEl) return;
         slot.renderState = 'error';
         slot.renderedKey = '';
-        slot.sheetEl.classList.remove('pe-rendered');
+        slot.renderingKey = '';
+        slot.sheetEl.classList.remove('pe-rendered', 'pe-is-blank-page');
         slot.sheetEl.classList.add('pe-has-error');
         if (slot.errorMsgEl) {
             slot.errorMsgEl.textContent = message || `Could not render page ${slot.pageNum}.`;
         }
+    }
+
+    async function detectIfPdfPageIsBlank(pdfPage) {
+        if (!pdfPage) return false;
+        try {
+            if (typeof pdfPage.getTextContent === 'function') {
+                const tc = await pdfPage.getTextContent();
+                if (tc && Array.isArray(tc.items)) {
+                    for (let i = 0; i < tc.items.length; i++) {
+                        if (String(tc.items[i].str || '').trim().length > 0) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            if (typeof pdfPage.getOperatorList === 'function') {
+                const opList = await pdfPage.getOperatorList();
+                const fnArray = opList && Array.isArray(opList.fnArray) ? opList.fnArray : [];
+                if (fnArray.length === 0) return true;
+                const OPS = global.pdfjsLib && global.pdfjsLib.OPS ? global.pdfjsLib.OPS : null;
+                if (OPS) {
+                    const paintOps = new Set([
+                        OPS.stroke, OPS.closeStroke, OPS.fill, OPS.eoFill,
+                        OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke,
+                        OPS.shFill, OPS.paintJpegXObject, OPS.paintImageMaskXObject,
+                        OPS.paintImageMaskXObjectGroup, OPS.paintImageXObject,
+                        OPS.paintInlineImageXObject, OPS.paintInlineImageXObjectGroup,
+                        OPS.paintImageXObjectRepeat, OPS.paintImageMaskXObjectRepeat,
+                        OPS.paintSolidColorImageMask, OPS.paintFormXObjectBegin,
+                        OPS.showText, OPS.showSpacedText, OPS.nextLineShowText,
+                        OPS.nextLineSetSpacingShowText
+                    ].filter((v) => typeof v === 'number'));
+                    for (let i = 0; i < fnArray.length; i++) {
+                        if (paintOps.has(fnArray[i])) {
+                            return false;
+                        }
+                    }
+                    return true;
+                }
+                return false;
+            }
+        } catch (_) {
+            return false;
+        }
+        return false;
     }
 
     async function renderSlot(slot, sessionId) {
@@ -382,102 +458,180 @@
         if (slot.renderState === 'rendered' && slot.renderedKey === metrics.key) {
             return;
         }
+        if (slot.renderState === 'rendering' && slot.renderingKey === metrics.key && slot.activeRenderPromise) {
+            await slot.activeRenderPromise;
+            return;
+        }
 
-        // Cancel any previous in-flight render on this slot
+        const myGen = (slot.renderGen || 0) + 1;
+        slot.renderGen = myGen;
+
+        // Cancel any previous in-flight render on this slot and wait for its promise to finish
         if (slot.renderTask) {
             try { slot.renderTask.cancel(); } catch (_) {}
-            slot.renderTask = null;
+        }
+        if (slot.activeRenderPromise) {
+            try { await slot.activeRenderPromise; } catch (_) {}
+        }
+        if (myGen !== slot.renderGen || sessionId !== state.sessionId || !state.pdfDoc) {
+            return;
+        }
+
+        metrics = computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
+        if (slot.renderState === 'rendered' && slot.renderedKey === metrics.key) {
+            return;
         }
 
         slot.renderState = 'rendering';
+        slot.renderingKey = metrics.key;
         if (slot.sheetEl) {
             slot.sheetEl.classList.remove('pe-has-error');
         }
 
-        try {
-            const pdfPage = slot.pdfPage || await state.pdfDoc.getPage(slot.pageNum);
-            if (sessionId !== state.sessionId || !state.pdfDoc) {
-                try { pdfPage.cleanup(); } catch (_) {}
-                return;
-            }
-            slot.pdfPage = pdfPage;
-
-            // Lazily refine exact page intrinsic dimensions if different from page 1 seed
-            if (!slot.hasExactMetrics) {
-                const rawVp = pdfPage.getViewport({ scale: 1, rotation: 0 });
-                slot.rawWidth = Math.max(1, rawVp.width || 612);
-                slot.rawHeight = Math.max(1, rawVp.height || 792);
-                slot.intrinsicRotation = normalizeRotation(pdfPage.rotate || 0);
-                slot.hasExactMetrics = true;
-                metrics = computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
-                updateSlotDomSize(slot, metrics);
-            }
-
-            // Abort if scrolled out of window while awaiting getPage
-            if (!slot.inWindow) {
-                releasePageCanvas(slot);
-                return;
-            }
-
-            const cssViewport = pdfPage.getViewport({
-                scale: metrics.cssScale,
-                rotation: metrics.effectiveRotation
-            });
-            const renderViewport = pdfPage.getViewport({
-                scale: metrics.renderScale,
-                rotation: metrics.effectiveRotation
-            });
-
-            const canvas = slot.canvasEl;
-            if (!canvas) return;
-            canvas.width = Math.max(1, Math.round(renderViewport.width));
-            canvas.height = Math.max(1, Math.round(renderViewport.height));
-
-            const ctx = canvas.getContext('2d', { alpha: false });
-            if (!ctx) {
-                throw new Error('Canvas 2D context unavailable.');
-            }
-            ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            const renderTask = pdfPage.render({
-                canvasContext: ctx,
-                viewport: renderViewport
-            });
-            slot.renderTask = renderTask;
-
-            await renderTask.promise;
-
-            if (sessionId !== state.sessionId || !slot.inWindow) {
-                releasePageCanvas(slot);
-                return;
-            }
-
-            slot.renderTask = null;
-            slot.cssViewport = cssViewport;
-            slot.renderedKey = metrics.key;
-            slot.renderState = 'rendered';
-            if (slot.sheetEl) {
-                slot.sheetEl.classList.remove('pe-has-error');
-                slot.sheetEl.classList.add('pe-rendered');
-            }
-            emitViewerEvent('page-rendered', {
-                pageNum: slot.pageNum,
-                scale: metrics.cssScale,
-                rotation: metrics.effectiveRotation,
-                width: metrics.cssWidth,
-                height: metrics.cssHeight
-            });
-        } catch (err) {
-            slot.renderTask = null;
-            if (err && (err.name === 'RenderingCancelledException' || String(err.message || '').includes('cancel'))) {
-                if (slot.renderState === 'rendering') {
-                    slot.renderState = 'idle';
+        const workPromise = (async () => {
+            try {
+                const pdfPage = slot.pdfPage || await state.pdfDoc.getPage(slot.pageNum);
+                if (sessionId !== state.sessionId || !state.pdfDoc) {
+                    try { pdfPage.cleanup(); } catch (_) {}
+                    return;
                 }
-                return;
+                if (myGen !== slot.renderGen) {
+                    return;
+                }
+                slot.pdfPage = pdfPage;
+
+                // Lazily refine exact page intrinsic dimensions & CropBox/MediaBox offsets
+                if (!slot.hasExactMetrics) {
+                    const boxInfo = extractPageBoxInfo(pdfPage);
+                    slot.rawWidth = boxInfo.cropBox.width;
+                    slot.rawHeight = boxInfo.cropBox.height;
+                    slot.intrinsicRotation = boxInfo.intrinsicRotation;
+                    slot.cropBox = boxInfo.cropBox;
+                    slot.mediaBox = boxInfo.mediaBox;
+                    slot.hasExactMetrics = true;
+                    if (state.docModel) {
+                        state.docModel.updatePageMetrics(slot.pageNum, {
+                            mediaBox: boxInfo.mediaBox,
+                            cropBox: boxInfo.cropBox,
+                            intrinsicRotation: boxInfo.intrinsicRotation
+                        });
+                    }
+                    metrics = computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
+                    slot.renderingKey = metrics.key;
+                    updateSlotDomSize(slot, metrics);
+                }
+
+                // Abort if scrolled out of window while awaiting getPage
+                if (!slot.inWindow) {
+                    releasePageCanvas(slot);
+                    return;
+                }
+
+                const cssViewport = pdfPage.getViewport({
+                    scale: metrics.cssScale,
+                    rotation: metrics.effectiveRotation
+                });
+                const renderViewport = pdfPage.getViewport({
+                    scale: metrics.renderScale,
+                    rotation: metrics.effectiveRotation
+                });
+
+                const canvas = slot.canvasEl;
+                if (!canvas) return;
+                const targetW = Math.max(1, Math.round(renderViewport.width));
+                const targetH = Math.max(1, Math.round(renderViewport.height));
+
+                // Render into a staging canvas if the visible canvas already holds a rendered frame,
+                // preventing white flashes or blank/stale frames during rapid zoom/page changes.
+                const useStaging = Boolean(slot.renderedKey && canvas.width > 0 && canvas.height > 0 && typeof document.createElement === 'function');
+                const drawCanvas = useStaging ? document.createElement('canvas') : canvas;
+                drawCanvas.width = targetW;
+                drawCanvas.height = targetH;
+
+                const ctx = drawCanvas.getContext('2d', { alpha: false });
+                if (!ctx) {
+                    throw new Error('Canvas 2D context unavailable.');
+                }
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
+
+                const renderTask = pdfPage.render({
+                    canvasContext: ctx,
+                    viewport: renderViewport
+                });
+                slot.renderTask = renderTask;
+
+                await renderTask.promise;
+
+                if (sessionId !== state.sessionId || !slot.inWindow) {
+                    if (!slot.inWindow) releasePageCanvas(slot);
+                    return;
+                }
+                if (myGen !== slot.renderGen) {
+                    return;
+                }
+
+                if (useStaging) {
+                    canvas.width = targetW;
+                    canvas.height = targetH;
+                    const destCtx = canvas.getContext('2d', { alpha: false });
+                    if (destCtx) {
+                        destCtx.drawImage(drawCanvas, 0, 0);
+                    }
+                    drawCanvas.width = 0;
+                    drawCanvas.height = 0;
+                }
+
+                if (!slot.blankChecked) {
+                    slot.isBlankPage = await detectIfPdfPageIsBlank(pdfPage);
+                    slot.blankChecked = true;
+                }
+
+                if (sessionId !== state.sessionId || myGen !== slot.renderGen || !slot.inWindow) {
+                    return;
+                }
+
+                slot.renderTask = null;
+                slot.cssViewport = cssViewport;
+                slot.renderedKey = metrics.key;
+                slot.renderingKey = '';
+                slot.renderState = 'rendered';
+                if (slot.sheetEl) {
+                    slot.sheetEl.classList.remove('pe-has-error');
+                    slot.sheetEl.classList.add('pe-rendered');
+                    slot.sheetEl.classList.toggle('pe-is-blank-page', Boolean(slot.isBlankPage));
+                }
+                emitViewerEvent('page-rendered', {
+                    pageNum: slot.pageNum,
+                    scale: metrics.cssScale,
+                    rotation: metrics.effectiveRotation,
+                    width: metrics.cssWidth,
+                    height: metrics.cssHeight,
+                    isBlankPage: Boolean(slot.isBlankPage)
+                });
+            } catch (err) {
+                slot.lastRenderError = err;
+                if (myGen !== slot.renderGen) return;
+                slot.renderTask = null;
+                slot.renderingKey = '';
+                if (err && (err.name === 'RenderingCancelledException' || String(err.message || '').includes('cancel'))) {
+                    if (slot.renderState === 'rendering') {
+                        slot.renderState = slot.renderedKey ? 'rendered' : 'idle';
+                    }
+                    return;
+                }
+                if (sessionId === state.sessionId && slot.inWindow) {
+                    showPageError(slot, `Page ${slot.pageNum} could not be rendered cleanly.`, err);
+                }
             }
-            if (sessionId === state.sessionId && slot.inWindow) {
-                showPageError(slot, `Page ${slot.pageNum} could not be rendered cleanly.`);
+        })();
+
+        slot.activeRenderPromise = workPromise;
+        try {
+            await workPromise;
+        } finally {
+            if (slot.activeRenderPromise === workPromise) {
+                slot.activeRenderPromise = null;
             }
         }
     }
@@ -489,7 +643,7 @@
             if (!slot || !slot.inWindow) continue;
             const metrics = computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
             if (slot.renderState === 'rendered' && slot.renderedKey === metrics.key) continue;
-            if (slot.renderState === 'rendering') continue;
+            if (slot.renderState === 'rendering' && slot.renderingKey === metrics.key) continue;
 
             const sessionId = state.sessionId;
             state.activeRenders++;
@@ -529,6 +683,10 @@
         // Update currentPage from scroll unless locked right after an explicit jump
         if (Date.now() > state.jumpLockUntil) {
             setCurrentPage(win.activePage, true);
+        } else {
+            // While jump-locked to an explicit target page, ensure the target page and its +/- 1 neighbours stay in the active window
+            win.renderStart = Math.min(win.renderStart, Math.max(1, state.currentPage - 1));
+            win.renderEnd = Math.max(win.renderEnd, Math.min(state.pageCount, state.currentPage + 1));
         }
 
         // 1) Release distant pages outside [renderStart, renderEnd] FIRST to control memory
@@ -561,7 +719,8 @@
             const slot = state.pageSlots[p];
             if (!slot) continue;
             const m = computeSlotMetrics(slot, state.zoomPercent, availW);
-            if (slot.renderedKey !== m.key && slot.renderState !== 'rendering' && slot.renderState !== 'error') {
+            const alreadyRenderingTarget = slot.renderState === 'rendering' && slot.renderingKey === m.key;
+            if (slot.renderedKey !== m.key && !alreadyRenderingTarget && slot.renderState !== 'error') {
                 enqueueRender(p);
             }
         }
@@ -579,17 +738,46 @@
         });
     }
 
+    function extractPageBoxInfo(pdfPage) {
+        const rawVp = pdfPage.getViewport({ scale: 1, rotation: 0 });
+        const vb = Array.isArray(rawVp.viewBox) && rawVp.viewBox.length === 4
+            ? rawVp.viewBox
+            : (Array.isArray(pdfPage.view) && pdfPage.view.length === 4 ? pdfPage.view : [0, 0, rawVp.width || 612, rawVp.height || 792]);
+        const vx0 = Number(vb[0]) || 0;
+        const vy0 = Number(vb[1]) || 0;
+        const vw = Math.max(1, (Number(vb[2]) || (vx0 + 612)) - vx0);
+        const vh = Math.max(1, (Number(vb[3]) || (vy0 + 792)) - vy0);
+        const cropBox = { x: vx0, y: vy0, width: vw, height: vh };
+        const mediaBox = {
+            x: 0,
+            y: 0,
+            width: Math.max(vw + Math.max(0, vx0), rawVp.width || vw),
+            height: Math.max(vh + Math.max(0, vy0), rawVp.height || vh)
+        };
+        return {
+            mediaBox,
+            cropBox,
+            intrinsicRotation: normalizeRotation(pdfPage.rotate || 0)
+        };
+    }
+
     function clientToPdfPoint(pageNum, clientX, clientY) {
         const slot = state.pageSlots[pageNum];
         if (!slot || !slot.sheetEl) return null;
         const rect = slot.sheetEl.getBoundingClientRect();
         const localX = clientX - rect.left;
         const localY = clientY - rect.top;
+        const engine = global.PdfEditorEngine;
+        const pageModel = state.docModel ? state.docModel.getPage(pageNum) : null;
+        const m = slot.lastMetrics || computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
+        if (engine && pageModel) {
+            const pt = engine.CoordinateTransform.cssToPdfPoint(pageModel, localX, localY, m.cssScale, m.effectiveRotation);
+            return { x: pt.x, y: pt.y, localX, localY };
+        }
         if (slot.cssViewport && typeof slot.cssViewport.convertToPdfPoint === 'function') {
             const pt = slot.cssViewport.convertToPdfPoint(localX, localY);
             return { x: pt[0], y: pt[1], localX, localY };
         }
-        const m = slot.lastMetrics || computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
         return {
             x: localX / m.cssScale,
             y: (m.cssHeight - localY) / m.cssScale,
@@ -602,11 +790,17 @@
         const slot = state.pageSlots[pageNum];
         if (!slot || !slot.sheetEl) return null;
         const rect = slot.sheetEl.getBoundingClientRect();
+        const engine = global.PdfEditorEngine;
+        const pageModel = state.docModel ? state.docModel.getPage(pageNum) : null;
+        const m = slot.lastMetrics || computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
+        if (engine && pageModel) {
+            const pt = engine.CoordinateTransform.pdfToCssPoint(pageModel, pdfX, pdfY, m.cssScale, m.effectiveRotation);
+            return { clientX: rect.left + pt.x, clientY: rect.top + pt.y, localX: pt.x, localY: pt.y };
+        }
         if (slot.cssViewport && typeof slot.cssViewport.convertToViewportPoint === 'function') {
             const pt = slot.cssViewport.convertToViewportPoint(pdfX, pdfY);
             return { clientX: rect.left + pt[0], clientY: rect.top + pt[1], localX: pt[0], localY: pt[1] };
         }
-        const m = slot.lastMetrics || computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
         const localX = pdfX * m.cssScale;
         const localY = m.cssHeight - (pdfY * m.cssScale);
         return { clientX: rect.left + localX, clientY: rect.top + localY, localX, localY };
@@ -641,7 +835,7 @@
         overlay.addEventListener('pointercancel', (e) => forwardPointer('edit-pointer-cancel', e));
     }
 
-    function buildPageSlots(pageCount, seedMetrics) {
+    function buildPageSlots(pageCount, seedMetrics, exactBoxesByPage) {
         const container = getPagesContainerEl();
         if (!container) return;
         container.textContent = '';
@@ -661,6 +855,11 @@
             const canvasEl = document.createElement('canvas');
             canvasEl.className = 'pe-page-canvas';
             canvasEl.setAttribute('aria-label', `PDF page ${p}`);
+
+            const blankBadgeEl = document.createElement('div');
+            blankBadgeEl.className = 'pe-page-blank-badge';
+            blankBadgeEl.setAttribute('aria-label', 'Intentionally blank page');
+            blankBadgeEl.textContent = 'Intentionally blank page';
 
             const overlayEl = document.createElement('div');
             overlayEl.className = 'pe-annotation-layer';
@@ -689,6 +888,7 @@
             captionEl.textContent = `Page ${p} of ${pageCount}`;
 
             sheetEl.appendChild(canvasEl);
+            sheetEl.appendChild(blankBadgeEl);
             sheetEl.appendChild(skeletonEl);
             sheetEl.appendChild(overlayEl);
             sheetEl.appendChild(errorEl);
@@ -696,23 +896,31 @@
             slotEl.appendChild(captionEl);
             frag.appendChild(slotEl);
 
+            const exactBox = exactBoxesByPage && exactBoxesByPage[p] ? exactBoxesByPage[p] : null;
             const slot = {
                 pageNum: p,
-                rawWidth: seedMetrics.rawWidth,
-                rawHeight: seedMetrics.rawHeight,
-                intrinsicRotation: seedMetrics.intrinsicRotation,
-                hasExactMetrics: p === 1,
+                rawWidth: exactBox ? exactBox.cropBox.width : seedMetrics.rawWidth,
+                rawHeight: exactBox ? exactBox.cropBox.height : seedMetrics.rawHeight,
+                intrinsicRotation: exactBox ? exactBox.intrinsicRotation : seedMetrics.intrinsicRotation,
+                cropBox: exactBox ? exactBox.cropBox : seedMetrics.cropBox,
+                mediaBox: exactBox ? exactBox.mediaBox : seedMetrics.mediaBox,
+                hasExactMetrics: Boolean(exactBox) || p === 1,
                 userRotation: 0,
                 inWindow: false,
                 renderState: 'idle',
                 renderedKey: '',
+                renderingKey: '',
+                renderGen: 0,
                 renderTask: null,
                 pdfPage: null,
                 cssViewport: null,
                 lastMetrics: null,
+                blankChecked: false,
+                isBlankPage: false,
                 slotEl,
                 sheetEl,
                 canvasEl,
+                blankBadgeEl,
                 overlayEl,
                 errorMsgEl,
                 captionEl
@@ -722,6 +930,7 @@
                 e.stopPropagation();
                 slot.renderState = 'idle';
                 slot.renderedKey = '';
+                slot.renderingKey = '';
                 slot.sheetEl.classList.remove('pe-has-error');
                 enqueueRender(slot.pageNum);
                 pumpRenderQueue();
@@ -893,6 +1102,9 @@
         slot.userRotation = normalizeRotation(slot.userRotation + deltaDeg);
         slot.renderedKey = '';
         slot.renderState = 'idle';
+        if (state.docModel) {
+            state.docModel.setPageUserRotation(slot.pageNum, slot.userRotation);
+        }
         updateSlotDomSize(slot, computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth()));
 
         emitViewerEvent('rotation-changed', {
@@ -904,14 +1116,77 @@
         scheduleVirtualUpdate();
     }
 
+    function setActiveTool(toolId) {
+        const nextTool = toolId === 'text' ? 'text' : 'hand';
+        const nextMode = nextTool === 'text' ? 'edit' : 'hand';
+        const toolChanged = nextTool !== state.activeTool;
+        const modeChanged = nextMode !== state.interactionMode;
+        state.activeTool = nextTool;
+        state.interactionMode = nextMode;
+        syncActivePageHighlight();
+        syncToolbarUi();
+        if (toolChanged || modeChanged) {
+            haptic('click');
+            emitViewerEvent('tool-changed', { tool: nextTool, mode: nextMode, activePage: state.currentPage });
+            if (modeChanged) {
+                emitViewerEvent('mode-changed', { mode: nextMode, activePage: state.currentPage });
+            }
+        }
+    }
+
     function setInteractionMode(mode) {
         const next = mode === 'edit' ? 'edit' : 'hand';
         if (next === state.interactionMode) return;
         state.interactionMode = next;
+        state.activeTool = next === 'edit' ? 'text' : 'hand';
         syncActivePageHighlight();
         syncToolbarUi();
         haptic('click');
         emitViewerEvent('mode-changed', { mode: next, activePage: state.currentPage });
+        emitViewerEvent('tool-changed', { tool: state.activeTool, mode: next, activePage: state.currentPage });
+    }
+
+    function recordHistory(label, selectedId) {
+        if (!state.history || !state.docModel) return;
+        state.history.record(label || 'Edit', {
+            selectedId: selectedId || null,
+            annotationsByPage: state.docModel.snapshotAnnotations()
+        });
+        syncToolbarUi();
+    }
+
+    function canUndo() {
+        return Boolean(state.history && state.history.canUndo());
+    }
+
+    function canRedo() {
+        return Boolean(state.history && state.history.canRedo());
+    }
+
+    function undo() {
+        if (!state.history || !state.docModel || !state.history.canUndo()) return false;
+        const textMod = state.registeredModules.text;
+        if (textMod && typeof textMod.commitInlineEdit === 'function' && textMod.getEditingId && textMod.getEditingId()) {
+            textMod.commitInlineEdit({ keepEmpty: false });
+        }
+        const snap = state.history.undo();
+        if (!snap) return false;
+        state.docModel.restoreAnnotations(snap.annotationsByPage);
+        syncToolbarUi();
+        emitViewerEvent('history-restored', { action: 'undo', selectedId: snap.selectedId || null });
+        haptic('click');
+        return true;
+    }
+
+    function redo() {
+        if (!state.history || !state.docModel || !state.history.canRedo()) return false;
+        const snap = state.history.redo();
+        if (!snap) return false;
+        state.docModel.restoreAnnotations(snap.annotationsByPage);
+        syncToolbarUi();
+        emitViewerEvent('history-restored', { action: 'redo', selectedId: snap.selectedId || null });
+        haptic('click');
+        return true;
     }
 
     function friendlyOpenError(err) {
@@ -973,12 +1248,29 @@
                 try { pdfDoc.destroy(); } catch (_) {}
                 return;
             }
-            const rawVp1 = page1.getViewport({ scale: 1, rotation: 0 });
+            const page1Box = extractPageBoxInfo(page1);
             const seedMetrics = {
-                rawWidth: Math.max(1, rawVp1.width || 612),
-                rawHeight: Math.max(1, rawVp1.height || 792),
-                intrinsicRotation: normalizeRotation(page1.rotate || 0)
+                rawWidth: page1Box.cropBox.width,
+                rawHeight: page1Box.cropBox.height,
+                intrinsicRotation: page1Box.intrinsicRotation,
+                cropBox: page1Box.cropBox,
+                mediaBox: page1Box.mediaBox
             };
+
+            const exactBoxesByPage = { 1: page1Box };
+            if (pageCount <= 25) {
+                for (let p = 2; p <= pageCount; p++) {
+                    const pg = await pdfDoc.getPage(p);
+                    if (mySession !== state.sessionId) {
+                        try { pg.cleanup(); } catch (_) {}
+                        try { page1.cleanup(); } catch (_) {}
+                        try { pdfDoc.destroy(); } catch (_) {}
+                        return;
+                    }
+                    exactBoxesByPage[p] = extractPageBoxInfo(pg);
+                    try { pg.cleanup(); } catch (_) {}
+                }
+            }
 
             state.file = file;
             state.fileName = file.name || 'Document.pdf';
@@ -989,8 +1281,36 @@
             state.currentPage = 1;
             state.zoomPercent = DEFAULT_ZOOM;
             state.interactionMode = 'hand';
+            state.activeTool = 'hand';
             state.defaultPageMetrics = seedMetrics;
             state.isLoaded = true;
+
+            if (global.PdfEditorEngine) {
+                state.docModel = global.PdfEditorEngine.createDocumentModel({
+                    sourceRef: `pdf_${state.sessionId}`,
+                    fileName: state.fileName,
+                    fileSize: state.fileSize,
+                    pageCount,
+                    seedMediaBox: page1Box.mediaBox,
+                    seedCropBox: page1Box.cropBox,
+                    seedRotation: page1Box.intrinsicRotation
+                });
+                for (let p = 2; p <= pageCount; p++) {
+                    if (exactBoxesByPage[p]) {
+                        state.docModel.updatePageMetrics(p, {
+                            mediaBox: exactBoxesByPage[p].mediaBox,
+                            cropBox: exactBoxesByPage[p].cropBox,
+                            intrinsicRotation: exactBoxesByPage[p].intrinsicRotation
+                        });
+                    }
+                }
+                state.history = global.PdfEditorEngine.createHistoryManager(60);
+                state.history.reset({
+                    label: 'Open PDF',
+                    selectedId: null,
+                    annotationsByPage: state.docModel.snapshotAnnotations()
+                });
+            }
 
             if (typeof global.files === 'object' && global.files !== null) {
                 global.files.pdfeditor = file;
@@ -1005,7 +1325,7 @@
                 scrollEl.scrollLeft = 0;
             }
 
-            buildPageSlots(pageCount, seedMetrics);
+            buildPageSlots(pageCount, seedMetrics, exactBoxesByPage);
             // Reuse already-fetched page 1 handle immediately
             if (state.pageSlots[1]) {
                 state.pageSlots[1].pdfPage = page1;
@@ -1029,6 +1349,8 @@
             teardownDocument();
             state.isLoaded = false;
             state.pdfBytes = null;
+            state.docModel = null;
+            state.history = null;
             state.pageCount = 0;
             syncWorkspaceUi();
             setStatusBanner(friendlyOpenError(err), 'error');
@@ -1042,10 +1364,13 @@
         state.fileName = '';
         state.fileSize = 0;
         state.pdfBytes = null;
+        state.docModel = null;
+        state.history = null;
         state.pageCount = 0;
         state.currentPage = 1;
         state.zoomPercent = DEFAULT_ZOOM;
         state.interactionMode = 'hand';
+        state.activeTool = 'hand';
         state.isLoaded = false;
 
         if (typeof global.files === 'object' && global.files !== null) {
@@ -1066,6 +1391,17 @@
     function handleBack() {
         const panel = document.getElementById('pdfeditor');
         if (!panel || !panel.classList.contains('active')) return false;
+        const exportMod = state.registeredModules.export;
+        if (exportMod && typeof exportMod.isOpen === 'function' && exportMod.isOpen()) {
+            exportMod.closeExport();
+            return true;
+        }
+        const textMod = state.registeredModules.text;
+        if (textMod && textMod.getSelectedId && textMod.getSelectedId()) {
+            if (textMod.commitInlineEdit) textMod.commitInlineEdit();
+            if (textMod.selectAnnotation) textMod.selectAnnotation(null);
+            return true;
+        }
         if (state.isLoaded) {
             closeDocument();
             return true;
@@ -1149,8 +1485,38 @@
 
         if (rotLeftBtn) rotLeftBtn.addEventListener('click', () => rotateCurrentPage(-90));
         if (rotRightBtn) rotRightBtn.addEventListener('click', () => rotateCurrentPage(90));
-        if (handBtn) handBtn.addEventListener('click', () => setInteractionMode('hand'));
-        if (editBtn) editBtn.addEventListener('click', () => setInteractionMode('edit'));
+        if (handBtn) handBtn.addEventListener('click', () => setActiveTool('hand'));
+        if (editBtn) editBtn.addEventListener('click', () => setActiveTool('text'));
+
+        const toolHandBtn = document.getElementById('pe-tool-hand-btn');
+        const toolTextBtn = document.getElementById('pe-tool-text-btn');
+        const undoBtn = document.getElementById('pe-undo-btn');
+        const redoBtn = document.getElementById('pe-redo-btn');
+        if (toolHandBtn) toolHandBtn.addEventListener('click', () => setActiveTool('hand'));
+        if (toolTextBtn) toolTextBtn.addEventListener('click', () => setActiveTool('text'));
+        if (undoBtn) undoBtn.addEventListener('click', undo);
+        if (redoBtn) redoBtn.addEventListener('click', redo);
+
+        // Keyboard shortcuts for Undo / Redo on desktop/external keyboards
+        global.addEventListener('keydown', (e) => {
+            const panel = document.getElementById('pdfeditor');
+            if (!panel || !panel.classList.contains('active') || !state.isLoaded) return;
+            const activeTag = document.activeElement && document.activeElement.tagName;
+            if (activeTag === 'TEXTAREA' || activeTag === 'INPUT') return;
+            if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+                const key = String(e.key || '').toLowerCase();
+                if (key === 'z' && e.shiftKey) {
+                    e.preventDefault();
+                    redo();
+                } else if (key === 'z') {
+                    e.preventDefault();
+                    undo();
+                } else if (key === 'y') {
+                    e.preventDefault();
+                    redo();
+                }
+            }
+        });
 
         if (scrollEl) {
             scrollEl.addEventListener('scroll', () => {
@@ -1276,6 +1642,12 @@
         }
 
         bindViewerInteractions();
+        if (global.PdfEditorTextTool && typeof global.PdfEditorTextTool.attach === 'function') {
+            global.PdfEditorTextTool.attach(global.PdfEditorStudio);
+        }
+        if (global.PdfEditorExport && typeof global.PdfEditorExport.attach === 'function') {
+            global.PdfEditorExport.attach(global.PdfEditorStudio);
+        }
         syncWorkspaceUi();
     }
 
@@ -1288,6 +1660,10 @@
     function registerToolModule(id, api) {
         if (!id || !api) return;
         state.registeredModules[id] = api;
+    }
+
+    function getToolModule(id) {
+        return state.registeredModules[id] || null;
     }
 
     function onViewerEvent(listener) {
@@ -1326,6 +1702,44 @@
         return out;
     }
 
+    async function renderPageNow(pageNum) {
+        if (!state.isLoaded || !state.pdfDoc) return null;
+        const slot = state.pageSlots[pageNum];
+        if (!slot) return null;
+        slot.inWindow = true;
+        await renderSlot(slot, state.sessionId);
+        return getPageSlotInfo(pageNum);
+    }
+
+    function getPageSlotInfo(pageNum) {
+        const slot = state.pageSlots[pageNum];
+        if (!slot) return null;
+        const m = slot.lastMetrics || computeSlotMetrics(slot, state.zoomPercent, state.lastAvailableWidth || getAvailableWidth());
+        return {
+            pageNum: slot.pageNum,
+            rawWidth: slot.rawWidth,
+            rawHeight: slot.rawHeight,
+            intrinsicRotation: slot.intrinsicRotation,
+            userRotation: slot.userRotation,
+            effectiveRotation: m.effectiveRotation,
+            cropBox: slot.cropBox || null,
+            mediaBox: slot.mediaBox || null,
+            hasExactMetrics: Boolean(slot.hasExactMetrics),
+            inWindow: Boolean(slot.inWindow),
+            renderState: slot.renderState,
+            renderedKey: slot.renderedKey,
+            lastRenderError: slot.lastRenderError !== undefined
+                ? String((slot.lastRenderError && (slot.lastRenderError.stack || slot.lastRenderError.message)) || slot.lastRenderError)
+                : null,
+            isBlankPage: Boolean(slot.isBlankPage),
+            hasError: Boolean(slot.sheetEl && slot.sheetEl.classList.contains('pe-has-error')),
+            canvasWidth: slot.canvasEl ? slot.canvasEl.width : 0,
+            canvasHeight: slot.canvasEl ? slot.canvasEl.height : 0,
+            cssWidth: m.cssWidth,
+            cssHeight: m.cssHeight
+        };
+    }
+
     global.handlePdfEditorUpload = handlePdfEditorUpload;
     global.PdfEditorStudio = {
         init,
@@ -1333,15 +1747,28 @@
         closeDocument,
         handleBack,
         goToPage,
+        setCurrentPage,
         setZoom,
         rotateCurrentPage,
         setInteractionMode,
+        setActiveTool,
+        recordHistory,
+        undo,
+        redo,
+        canUndo,
+        canRedo,
+        getDocumentModel: () => state.docModel,
+        getSourceBytes: () => state.pdfBytes,
+        getHistoryCounts: () => state.history ? state.history.getCounts() : { undoCount: 0, redoCount: 0, maxSteps: 60 },
         getPageOverlay,
         getPageViewport,
+        getPageSlotInfo,
+        renderPageNow,
         clientToPdfPoint,
         pdfToClientPoint,
         onViewerEvent,
         registerToolModule,
+        getToolModule,
         getRenderedPages,
         getState: () => ({
             fileName: state.fileName,
@@ -1350,13 +1777,18 @@
             currentPage: state.currentPage,
             zoomPercent: state.zoomPercent,
             interactionMode: state.interactionMode,
+            activeTool: state.activeTool,
             isLoaded: state.isLoaded,
+            canUndo: canUndo(),
+            canRedo: canRedo(),
+            annotationCount: state.docModel ? state.docModel.getTotalAnnotationCount() : 0,
             renderedPages: getRenderedPages()
         }),
         _internals: {
             computeSlotMetrics,
             computeVisibleWindow,
             normalizeRotation,
+            detectIfPdfPageIsBlank,
             MIN_ZOOM,
             MAX_ZOOM,
             MAX_CANVAS_EDGE,

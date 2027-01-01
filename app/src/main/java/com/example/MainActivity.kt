@@ -1,11 +1,9 @@
 package com.example
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,7 +17,6 @@ import android.view.WindowManager
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
-import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -94,7 +91,6 @@ class MainActivity : ComponentActivity() {
     private var bannerContainer: FrameLayout? = null
     private var interstitialAd: InterstitialAd? = null
     private var isInterstitialLoading: Boolean = false
-    private var onCameraPermissionRequestAction: (() -> Unit)? = null
     private val isDarkModeState = mutableStateOf(false)
 
     fun updateDarkTheme(isDark: Boolean) {
@@ -177,22 +173,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 1010) {
-            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-            activeWebView?.evaluateJavascript(
-                "if (typeof window.onAndroidCameraPermissionResult === 'function') { window.onAndroidCameraPermissionResult($granted); }",
-                null
-            )
-        }
-    }
-
     override fun onPause() {
         super.onPause()
         try {
             bannerAdView?.pause()
-            activeWebView?.evaluateJavascript("if (typeof stopQrCamera === 'function') stopQrCamera();", null)
             activeWebView?.onPause()
         } catch (_: Exception) {}
     }
@@ -279,29 +263,6 @@ class MainActivity : ComponentActivity() {
         var webViewRef by remember { mutableStateOf<WebView?>(null) }
         var canGoBack by remember { mutableStateOf(false) }
         var recreateKey by remember { mutableStateOf(0) }
-        var pendingPermissionRequest by remember { mutableStateOf<PermissionRequest?>(null) }
-
-        val cameraPermissionLauncher = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission()
-        ) { isGranted ->
-            if (isGranted) {
-                pendingPermissionRequest?.let { req ->
-                    req.grant(req.resources)
-                }
-            } else {
-                pendingPermissionRequest?.deny()
-                Toast.makeText(context, "Camera permission is required to scan QR codes", Toast.LENGTH_SHORT).show()
-            }
-            pendingPermissionRequest = null
-            activeWebView?.evaluateJavascript(
-                "if (typeof window.onAndroidCameraPermissionResult === 'function') { window.onAndroidCameraPermissionResult($isGranted); }",
-                null
-            )
-        }
-
-        onCameraPermissionRequestAction = {
-            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
 
         val filePickerLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.StartActivityForResult()
@@ -440,29 +401,6 @@ class MainActivity : ComponentActivity() {
                                     return true
                                 }
 
-                                override fun onPermissionRequest(request: PermissionRequest?) {
-                                    if (request == null) return
-                                    val resources = request.resources
-                                    var needsCamera = false
-                                    for (r in resources) {
-                                        if (r == PermissionRequest.RESOURCE_VIDEO_CAPTURE) {
-                                            needsCamera = true
-                                            break
-                                        }
-                                    }
-
-                                    if (needsCamera) {
-                                        if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                                            pendingPermissionRequest = request
-                                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                        } else {
-                                            request.grant(resources)
-                                        }
-                                    } else {
-                                        request.grant(resources)
-                                    }
-                                }
-
                                 override fun onShowFileChooser(
                                     webView: WebView?,
                                     filePathCallback: ValueCallback<Array<Uri>>?,
@@ -547,19 +485,6 @@ class MainActivity : ComponentActivity() {
         fun updateTheme(isDark: Boolean) {
             activity.runOnUiThread {
                 (activity as? MainActivity)?.updateDarkTheme(isDark)
-            }
-        }
-
-        @JavascriptInterface
-        fun hasCameraPermission(): Boolean {
-            return activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        }
-
-        @JavascriptInterface
-        fun requestCameraPermission() {
-            activity.runOnUiThread {
-                (activity as? MainActivity)?.onCameraPermissionRequestAction?.invoke()
-                    ?: activity.requestPermissions(arrayOf(Manifest.permission.CAMERA), 1010)
             }
         }
 

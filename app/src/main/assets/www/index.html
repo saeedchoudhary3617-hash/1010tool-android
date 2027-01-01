@@ -16,11 +16,6 @@
     <script>
         (function() {
             try {
-                if ('BarcodeDetector' in window) {
-                    delete window.BarcodeDetector;
-                }
-            } catch (_) {}
-            try {
                 // Force CPU rasterization on 2D canvases to prevent GPU SharedImage crashes in Android WebView renderer
                 var origGetContext = HTMLCanvasElement.prototype.getContext;
                 HTMLCanvasElement.prototype.getContext = function(type, attributes) {
@@ -31,9 +26,16 @@
                 };
             } catch (_) {}
             try {
-                var storedTheme = localStorage.getItem('theme');
-                var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                var isDark = storedTheme === 'dark' || (!storedTheme && prefersDark);
+                var storedTheme = null;
+                try {
+                    var defaultLightFlag = 'theme_default_light_v1';
+                    if (!localStorage.getItem(defaultLightFlag)) {
+                        localStorage.setItem('theme', 'light');
+                        localStorage.setItem(defaultLightFlag, '1');
+                    }
+                    storedTheme = localStorage.getItem('theme');
+                } catch (_) {}
+                var isDark = storedTheme === 'dark';
                 if (isDark) {
                     document.documentElement.classList.add('dark');
                     document.documentElement.setAttribute('data-theme', 'dark');
@@ -65,7 +67,6 @@
     <link href="libs/cropper.min.css" rel="stylesheet" />
     <script src="libs/cropper.min.js"></script>
     <script src="libs/qr-code-styling.js"></script>
-    <script src="libs/html5-qrcode.min.js"></script>
 
     <style>
         @font-face {
@@ -1632,15 +1633,6 @@
             color: var(--text) !important;
             border-color: var(--border) !important;
         }
-        body.dark #qr-file-preview-box, html.dark #qr-file-preview-box {
-            background: var(--surface-hover) !important;
-            border-color: var(--border) !important;
-        }
-        body.dark #qr-structured-details, html.dark #qr-structured-details {
-            background: rgba(45, 106, 79, 0.16) !important;
-            border-color: var(--success) !important;
-            color: var(--text) !important;
-        }
         body.dark .tool-top-nav-bar, html.dark .tool-top-nav-bar {
             background: var(--surface);
             border-color: var(--border);
@@ -2075,191 +2067,6 @@
             }
         }
 
-        /* QR SCANNER STYLES */
-        .qr-mode-nav {
-            display: flex; gap: 8px; margin-bottom: 16px; background: var(--bg);
-            padding: 4px; border-radius: 6px; border: 1px solid var(--border);
-        }
-        .dark .qr-mode-nav { background: var(--bg); }
-        .qr-mode-btn {
-            font-family: var(--font-mono);
-            flex: 1; padding: 9px 14px; border-radius: 4px; border: 1px solid transparent; background: transparent;
-            color: var(--text-light); font-weight: 600; font-size: 0.82rem; cursor: pointer;
-            transition: all 0.15s ease; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-        }
-        .qr-mode-btn.active,
-        .dark .qr-mode-btn.active {
-            background: var(--text); color: var(--bg); box-shadow: 2px 2px 0px var(--accent);
-            border: 1px solid var(--text);
-        }
-        .qr-reader-wrapper {
-            position: relative; width: 100%; max-width: 480px; margin: 0 auto;
-            border-radius: 8px; overflow: hidden; background: #141413;
-            border: 1.5px solid var(--border); box-shadow: var(--shadow-md);
-            min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-        }
-        #qr-camera-stream {
-            width: 100% !important; border: none !important;
-        }
-        #qr-cam-placeholder {
-            width: 100%;
-            box-sizing: border-box;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            text-align: center;
-            padding: 35px 24px;
-            color: #cbd5e1;
-        }
-        #qr-camera-stream video {
-            border-radius: 6px; object-fit: cover; width: 100% !important;
-        }
-        /* High-Precision Centered Reticle Visual Overlay */
-        .qr-reticle-overlay {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            pointer-events: none;
-            z-index: 10;
-        }
-        .qr-reticle-frame {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            width: min(220px, 68%);
-            aspect-ratio: 1;
-            border-radius: 8px;
-            box-shadow: 0 0 0 9999px rgba(20, 20, 19, 0.52);
-            animation: reticlePulse 2.8s infinite ease-in-out;
-            transition: all 0.25s ease;
-        }
-        .qr-reticle-frame.scanned {
-            animation: reticleSuccess 0.5s ease-out;
-            box-shadow: 0 0 0 9999px rgba(45, 106, 79, 0.28);
-        }
-        .qr-reticle-corner {
-            position: absolute;
-            width: 26px;
-            height: 26px;
-            border-color: var(--accent);
-            border-style: solid;
-            transition: all 0.2s ease;
-        }
-        .qr-reticle-corner.top-left {
-            top: -2px; left: -2px;
-            border-width: 3px 0 0 3px;
-            border-top-left-radius: 6px;
-        }
-        .qr-reticle-corner.top-right {
-            top: -2px; right: -2px;
-            border-width: 3px 3px 0 0;
-            border-top-right-radius: 6px;
-        }
-        .qr-reticle-corner.bottom-left {
-            bottom: -2px; left: -2px;
-            border-width: 0 0 3px 3px;
-            border-bottom-left-radius: 6px;
-        }
-        .qr-reticle-corner.bottom-right {
-            bottom: -2px; right: -2px;
-            border-width: 0 3px 3px 0;
-            border-bottom-right-radius: 6px;
-        }
-        .qr-reticle-crosshair {
-            position: absolute;
-            top: 50%; left: 50%;
-            width: 14px; height: 14px;
-            transform: translate(-50%, -50%);
-            opacity: 0.6;
-        }
-        .qr-reticle-crosshair::before, .qr-reticle-crosshair::after {
-            content: ''; position: absolute;
-            background: var(--accent);
-        }
-        .qr-reticle-crosshair::before {
-            top: 6px; left: 0; width: 14px; height: 2px;
-        }
-        .qr-reticle-crosshair::after {
-            top: 0; left: 6px; width: 2px; height: 14px;
-        }
-        .qr-reticle-laser {
-            position: absolute;
-            left: 6px; right: 6px; height: 2px;
-            background: var(--accent);
-            border-radius: 1px;
-            animation: reticleLaserScan 2s infinite ease-in-out;
-            pointer-events: none;
-        }
-        .qr-reticle-hint {
-            font-family: var(--font-mono);
-            position: absolute;
-            bottom: 12px; left: 50%;
-            transform: translateX(-50%);
-            background: #1C1917;
-            border: 1px solid #33312E;
-            color: #FAF8F5; font-size: 0.72rem; font-weight: 600;
-            padding: 4px 12px; border-radius: 4px;
-            white-space: nowrap; letter-spacing: 0.03em;
-            display: inline-flex; align-items: center; gap: 5px;
-            box-shadow: 2px 2px 0px rgba(0, 0, 0, 0.45);
-            pointer-events: none; z-index: 11;
-        }
-        @keyframes reticlePulse {
-            0%, 100% {
-                transform: translate(-50%, -50%) scale(1);
-            }
-            50% {
-                transform: translate(-50%, -50%) scale(1.015);
-            }
-        }
-        @keyframes reticleLaserScan {
-            0% { top: 8%; opacity: 0.3; }
-            50% { top: 90%; opacity: 1; }
-            100% { top: 8%; opacity: 0.3; }
-        }
-        @keyframes reticleSuccess {
-            0% { transform: translate(-50%, -50%) scale(1); }
-            40% { transform: translate(-50%, -50%) scale(1.06); }
-            100% { transform: translate(-50%, -50%) scale(1); }
-        }
-        .qr-laser-line { display: none !important; }
-        .qr-reticle-corners, .qr-reticle-bracket-tr, .qr-reticle-bracket-bl { display: none !important; }
-        .qr-result-card {
-            background: var(--surface); border: 1px solid var(--border);
-            border-radius: 8px; padding: 20px; margin-top: 18px;
-            box-shadow: var(--shadow); text-align: left;
-        }
-        .qr-badge {
-            font-family: var(--font-mono);
-            display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px;
-            border-radius: 4px; font-size: 0.72rem; font-weight: 700;
-            background: rgba(45, 106, 79, 0.14); color: var(--success);
-            border: 1px solid var(--success); text-transform: uppercase;
-        }
-        .qr-decoded-text {
-            font-family: var(--font-mono);
-            background: var(--bg); border: 1px solid var(--border);
-            border-radius: 6px; padding: 12px; margin: 12px 0; word-break: break-all;
-            white-space: pre-wrap; font-size: 0.85rem; color: var(--text); max-height: 200px;
-            overflow-y: auto; user-select: all;
-        }
-        .dark .qr-decoded-text { background: var(--bg); }
-        .qr-history-item {
-            font-family: var(--font-mono);
-            display: flex; justify-content: space-between; align-items: center; gap: 10px;
-            padding: 10px 14px; border-radius: 6px; margin-bottom: 8px;
-            background: var(--bg); border: 1px solid var(--border);
-            font-size: 0.8rem; transition: background 0.15s ease;
-        }
-        .dark .qr-history-item { background: var(--bg); }
-        @media (hover: hover) {
-            .qr-history-item:hover { background: var(--surface-hover); border-color: var(--text); }
-        }
-
         /* PDF COMPRESSOR STYLES */
         .compress-preset-grid {
             display: grid;
@@ -2414,61 +2221,78 @@
         .nav-icon { stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 
         /* ==========================================================================
-           LOCKED BOTTOM NAVIGATION BAR ("Minimal Vintage")
+           FLOATING EXPANDABLE PILL NAVBAR ("Minimal Vintage" — Design 04)
            ========================================================================== */
         .locked-bottom-nav {
+            --nav-dur: 800ms;
+            --nav-ease: cubic-bezier(0.22, 1, 0.36, 1);
             position: fixed;
-            bottom: 0;
-            left: 0;
-            right: 0;
-            width: 100%;
+            bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+            left: 50%;
+            transform: translateX(-50%);
+            width: fit-content;
+            max-width: calc(100vw - 20px);
             background: var(--surface);
-            border-top: 1px solid var(--border);
-            box-shadow: 0 -2px 0px rgba(28, 25, 23, 0.08);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            box-shadow: 0 10px 28px rgba(23, 22, 20, 0.14), 0 2px 6px rgba(23, 22, 20, 0.08);
             z-index: 9990;
-            padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px;
-            transition: background-color 0.2s ease, border-color 0.2s ease;
+            padding: 6px;
+            box-sizing: border-box;
+            transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease;
         }
+        html.dark .locked-bottom-nav,
+        html[data-theme="dark"] .locked-bottom-nav,
         body.dark .locked-bottom-nav {
             background: var(--surface);
-            border-top: 1px solid var(--border);
-            box-shadow: 0 -2px 0px rgba(0, 0, 0, 0.5);
+            border-color: var(--border);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.36);
         }
         .bottom-nav-inner {
-            max-width: 640px;
-            margin: 0 auto;
             display: flex;
-            align-items: center;
-            justify-content: space-around;
-            gap: 8px;
-        }
-        .bottom-nav-item {
-            flex: 1;
-            display: flex;
-            flex-direction: column;
+            flex-direction: row;
             align-items: center;
             justify-content: center;
-            gap: 4px;
+            gap: 6px;
+            max-width: 100%;
+            margin: 0 auto;
+        }
+        .bottom-nav-item {
+            flex: 0 0 auto;
+            display: inline-flex;
+            flex-direction: row;
+            align-items: center;
+            justify-content: center;
             background: transparent;
             border: 1px solid transparent;
             outline: none;
             cursor: pointer;
-            padding: 6px 4px;
-            min-height: 50px;
-            min-width: 0;
-            border-radius: 4px;
-            color: var(--text);
+            padding: 0 12px;
+            min-width: 44px;
+            min-height: 44px;
+            height: 44px;
+            border-radius: 999px;
+            color: var(--text-light);
             text-decoration: none;
-            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+            box-sizing: border-box;
             position: relative;
             user-select: none;
             -webkit-tap-highlight-color: transparent;
+            will-change: padding, background-color, border-color;
+            transition:
+                background-color var(--nav-dur) var(--nav-ease),
+                border-color var(--nav-dur) var(--nav-ease),
+                color var(--nav-dur) var(--nav-ease),
+                padding var(--nav-dur) var(--nav-ease),
+                box-shadow var(--nav-dur) var(--nav-ease),
+                opacity 0.16s ease;
         }
         .bottom-nav-icon-wrap {
             display: flex;
             align-items: center;
             justify-content: center;
             line-height: 1;
+            flex-shrink: 0;
         }
         .bottom-nav-icon-svg {
             width: 19px;
@@ -2477,48 +2301,99 @@
             fill: none;
             stroke-width: 2;
             display: block;
-            transition: transform 0.15s ease;
+            transform: scale(1);
+            transform-origin: center;
+            transition:
+                stroke var(--nav-dur) var(--nav-ease),
+                transform var(--nav-dur) var(--nav-ease);
         }
         .bottom-nav-label {
+            display: inline-block;
             font-family: var(--font-mono), monospace;
-            font-size: 10px;
+            font-size: 11px;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.04em;
-            line-height: 1.1;
+            letter-spacing: 0.05em;
+            line-height: 1;
             white-space: nowrap;
-            color: inherit;
+            overflow: hidden;
+            max-width: 0;
+            opacity: 0;
+            margin-left: 0;
+            color: #FAF8F5;
+            transform: translateX(-6px);
+            will-change: max-width, opacity, transform, margin-left;
+            /* Collapse timing: fade text out quickly while gliding slightly left */
+            transition:
+                max-width var(--nav-dur) var(--nav-ease),
+                margin-left var(--nav-dur) var(--nav-ease),
+                transform var(--nav-dur) var(--nav-ease),
+                opacity calc(var(--nav-dur) * 0.35) var(--nav-ease) 0ms,
+                color 0.35s ease;
         }
-        /* Active State: High-contrast tactile "pressed" / "stamped" Vintage appearance */
-        .bottom-nav-item.active,
+        /* Active State: Dark charcoal pill with terracotta icon & off-white mono label */
+        .bottom-nav-item.active {
+            background: #171614;
+            border-color: #171614;
+            color: #FAF8F5;
+            padding: 0 16px 0 14px;
+            box-shadow: 0 4px 12px rgba(23, 22, 20, 0.22);
+        }
+        html.dark .bottom-nav-item.active,
+        html[data-theme="dark"] .bottom-nav-item.active,
         body.dark .bottom-nav-item.active {
-            background: var(--text);
-            color: var(--surface);
-            border: 1px solid var(--border);
-            box-shadow: 2px 2px 0px var(--accent);
+            background: #141413;
+            border-color: #3D3B37;
+            color: #EAE6DF;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
         }
         .bottom-nav-item.active .bottom-nav-icon-svg,
+        html.dark .bottom-nav-item.active .bottom-nav-icon-svg,
+        html[data-theme="dark"] .bottom-nav-item.active .bottom-nav-icon-svg,
         body.dark .bottom-nav-item.active .bottom-nav-icon-svg {
-            stroke: var(--surface);
+            stroke: #E06D53;
+            transform: scale(1.06);
         }
-        .bottom-nav-item.active .bottom-nav-label,
+        .bottom-nav-item.active .bottom-nav-label {
+            max-width: var(--label-w, 72px);
+            opacity: 1;
+            margin-left: 8px;
+            color: #FAF8F5;
+            transform: translateX(0);
+            /* Expand timing: fade in with slight delay while gliding to translateX(0) */
+            transition:
+                max-width var(--nav-dur) var(--nav-ease),
+                margin-left var(--nav-dur) var(--nav-ease),
+                transform var(--nav-dur) var(--nav-ease),
+                opacity calc(var(--nav-dur) * 0.65) var(--nav-ease) calc(var(--nav-dur) * 0.15),
+                color 0.35s ease;
+        }
+        html.dark .bottom-nav-item.active .bottom-nav-label,
+        html[data-theme="dark"] .bottom-nav-item.active .bottom-nav-label,
         body.dark .bottom-nav-item.active .bottom-nav-label {
-            color: var(--surface);
+            color: #EAE6DF;
         }
         /* Hover and tap effects */
         @media (hover: hover) {
             .bottom-nav-item:hover:not(.active) {
                 background: var(--surface-hover);
-                border-color: var(--border);
                 color: var(--text);
             }
         }
-        .bottom-nav-item:active {
-            transform: translate(1px, 1px);
-        }
         .bottom-nav-item:focus-visible {
-            outline: 2px solid var(--accent);
-            outline-offset: -2px;
+            outline: 2px solid #E06D53;
+            outline-offset: 2px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .locked-bottom-nav {
+                --nav-dur: 0.01ms;
+            }
+            .bottom-nav-item,
+            .bottom-nav-icon-svg,
+            .bottom-nav-label {
+                transition-duration: 0.01ms !important;
+                transition-delay: 0ms !important;
+            }
         }
 
         /* ==========================================================================
@@ -2966,9 +2841,6 @@
         .global-loading-card,
         .global-loading-title,
         .global-loading-text,
-        .qr-result-card,
-        .qr-decoded-text,
-        .qr-mode-nav,
         .compress-result-box,
         .compress-stat-pill,
         .thumbnail-grid,
@@ -2984,14 +2856,7 @@
             transition: background-color 0.35s ease, color 0.35s ease, border-color 0.35s ease;
         }
 
-        .locked-bottom-nav {
-            transition: background-color 0.35s ease, color 0.35s ease, border-color 0.35s ease;
-        }
-
-        .bottom-nav-item,
-        .bottom-nav-label {
-            transition: background-color 0.35s ease, color 0.35s ease, border-color 0.35s ease, box-shadow 0.2s ease, transform 0.1s ease;
-        }
+        /* Bottom pill navbar transitions are controlled strictly by --nav-dur / --nav-ease */
 
         .theme-toggle-btn {
             transition: background-color 0.35s ease, color 0.35s ease, border-color 0.25s ease, transform 0.1s ease, box-shadow 0.1s ease;
@@ -3056,7 +2921,7 @@
         @media (pointer: coarse) {
           .btn:active, .btn-subtle:active, .quick-chip:active, .category-pill:active,
           .nav-btn:active, .theme-toggle-btn:active, .tool-card:active, .home-tool-card:active,
-          .thumbnail-item:active, .smart-drop-btn:active, .bottom-nav-item:active,
+          .thumbnail-item:active, .smart-drop-btn:active,
           .settings-btn-action:active, .btn-show-all-results:active,
           .result-preview-close-btn:active, .result-preview-download-btn:active {
             transform: none !important;
@@ -3101,18 +2966,22 @@
             gap: 8px;
           }
           .locked-bottom-nav {
-            padding-left: 6px;
-            padding-right: 6px;
+            padding: 6px;
           }
           .bottom-nav-inner {
             gap: 4px;
           }
           .bottom-nav-item {
-            padding: 6px 2px;
+            padding: 0 11px;
+          }
+          .bottom-nav-item.active {
+            padding: 0 13px 0 12px;
+          }
+          .bottom-nav-item.active .bottom-nav-label {
+            margin-left: 6px;
           }
           .bottom-nav-label {
-            font-size: 9.5px;
-            letter-spacing: 0.01em;
+            letter-spacing: 0.03em;
           }
         }
 
@@ -4423,6 +4292,7 @@
             border-color: var(--text);
           }
         }
+
     </style>
 </head>
 <body class="on-home-page">
@@ -4519,23 +4389,10 @@
             <div class="nav-grid">
                 <button class="nav-btn" onclick="showTool('rename', this)" aria-label="Batch Rename Files"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M13 21h8"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></svg><span>Batch Rename</span></button>
                 <button class="nav-btn" onclick="showTool('qrcode', this)" aria-label="QR Code Suite"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/></svg><span>QR Code Suite</span></button>
-                <button class="nav-btn" onclick="showTool('qrscan', this)" aria-label="Scan QR Code"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect width="6" height="6" x="9" y="9" rx="1"/></svg><span>Scan QR Code</span></button>
                 <button class="nav-btn" onclick="showTool('calculators', this)" aria-label="Mega Calculators Hub"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/></svg><span>Calculators</span></button>
                 <button class="nav-btn" onclick="showTool('passgen', this)" aria-label="Secure Password Generator"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><circle cx="7.5" cy="15.5" r="5.5"/></svg><span>Password Gen</span></button>
                 <button class="nav-btn" onclick="showTool('lock', this)" aria-label="Password Protect PDF"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Password Protect</span></button>
                 <button class="nav-btn" onclick="showTool('wordcount', this)" aria-label="Word Counter and Text Analyzer"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="m6 16 6-12 6 12"/></svg><span>Word Counter</span></button>
-            </div>
-
-            <!-- Developer Tools -->
-            <h3 class="nav-category-title">
-                <svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-                <span>Developer Tools</span>
-            </h3>
-            <div class="nav-grid">
-                <button class="nav-btn" onclick="showTool('jsonformat', this)" aria-label="JSON Formatter and Validator"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M4 22h14a2 2 0 0 0 2-2V7.5L14.5 2H6a2 2 0 0 0-2 2v4"/><polyline points="14 2 14 8 20 8"/></svg><span>JSON Formatter</span></button>
-                <button class="nav-btn" onclick="showTool('base64', this)" aria-label="Base64 Encoder and Decoder"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg><span>Base64</span></button>
-                <button class="nav-btn" onclick="showTool('md2html', this)" aria-label="Markdown to HTML Converter"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/></svg><span>Markdown to HTML</span></button>
-                <button class="nav-btn" onclick="showTool('lorem', this)" aria-label="Lorem Ipsum Text Generator"><svg class="nav-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Lorem Ipsum</span></button>
             </div>
         </div>
 
@@ -4627,7 +4484,7 @@
             <!-- Category Filter Tabs -->
             <div class="home-category-tabs" role="tablist" aria-label="Tool Categories">
                 <button type="button" class="category-pill active" id="pill-all" onclick="filterHomeCategory('all', this)" role="tab" aria-selected="true">
-                    <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg> All Tools <span class="cat-count" id="count-all">37</span>
+                    <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg> All Tools <span class="cat-count" id="count-all">32</span>
                 </button>
                 <button type="button" class="category-pill" id="pill-fav" onclick="filterHomeCategory('fav', this)" role="tab" aria-selected="false">
                     <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Pinned <span class="cat-count" id="count-fav">4</span>
@@ -4639,13 +4496,10 @@
                     <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg> Image & PNG <span class="cat-count" id="count-image">7</span>
                 </button>
                 <button type="button" class="category-pill" id="pill-converter" onclick="filterHomeCategory('converter', this)" role="tab" aria-selected="false">
-                    <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg> Converters <span class="cat-count" id="count-converter">9</span>
+                    <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg> Converters <span class="cat-count" id="count-converter">7</span>
                 </button>
                 <button type="button" class="category-pill" id="pill-utility" onclick="filterHomeCategory('utility', this)" role="tab" aria-selected="false">
-                    <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg> Utilities <span class="cat-count" id="count-utility">6</span>
-                </button>
-                <button type="button" class="category-pill" id="pill-dev" onclick="filterHomeCategory('dev', this)" role="tab" aria-selected="false">
-                    <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg> Developer <span class="cat-count" id="count-dev">4</span>
+                    <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg> Utilities <span class="cat-count" id="count-utility">5</span>
                 </button>
             </div>
 
@@ -4777,10 +4631,6 @@
                     <span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
                     <span class="tool-name">QR Code<br>Suite</span>
                 </button>
-                <button type="button" class="tool-card" data-tool="qrscan" aria-label="Scan QR Code">
-                    <span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg></span>
-                    <span class="tool-name">Scan<br>QR Code</span>
-                </button>
                 <button type="button" class="tool-card" data-tool="calculators" aria-label="Calculators Hub">
                     <span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg></span>
                     <span class="tool-name">Calculators<br>Hub</span>
@@ -4792,22 +4642,6 @@
                 <button type="button" class="tool-card" data-tool="wordcount" aria-label="Word and Text Counter">
                     <span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg></span>
                     <span class="tool-name">Word & Text<br>Counter</span>
-                </button>
-                <button type="button" class="tool-card" data-tool="jsonformat" aria-label="JSON Formatter">
-                    <span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
-                    <span class="tool-name">JSON<br>Formatter</span>
-                </button>
-                <button type="button" class="tool-card" data-tool="base64" aria-label="Base64 Tool">
-                    <span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
-                    <span class="tool-name">Base64<br>Tool</span>
-                </button>
-                <button type="button" class="tool-card" data-tool="md2html" aria-label="Markdown to HTML">
-                    <span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
-                    <span class="tool-name">Markdown<br>to HTML</span>
-                </button>
-                <button type="button" class="tool-card" data-tool="lorem" aria-label="Lorem Ipsum Generator">
-                    <span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
-                    <span class="tool-name">Lorem Ipsum<br>Generator</span>
                 </button>
             </div>
         </div>
@@ -5785,7 +5619,6 @@
         <div id="qrcode" class="tool-panel">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
                 <h3 style="margin-bottom:0;"><span class="emoji"><svg class="icon-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span> QR Code Suite</h3>
-                <button type="button" class="btn-subtle" onclick="showTool('qrscan')" aria-label="Switch to QR Code Scanner"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg> Scan QR Code Instead →</button>
             </div>
             <div class="options" style="flex-direction: column; align-items: stretch; gap: 10px;">
                 <label for="qr-type">Type:</label>
@@ -5810,164 +5643,6 @@
                 <div id="qr-preview-canvas" style="display: inline-block; background: white; padding: 15px; border-radius: 6px; border: 1px solid var(--border); box-shadow: var(--shadow);"></div>
             </div>
             <button class="btn" onclick="processQrCode()" aria-label="Download QR Code"><svg class="icon-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg> Download QR Code</button>
-        </div>
-
-        <!-- SCAN QR CODE TOOL -->
-        <div id="qrscan" class="tool-panel">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
-                <h3 style="margin-bottom:0;"><span class="emoji"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg></span> Scan QR Code</h3>
-                <button type="button" class="btn-subtle" onclick="showTool('qrcode')" aria-label="Switch to QR Code Generator"><svg class="icon-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg> Generate QR Code →</button>
-            </div>
-            <p style="color:var(--text-light); font-size:0.88rem; margin-bottom:16px;">Scan QR codes in real-time with device camera or decode instantly from uploaded image files.</p>
-
-            <!-- Mode Selector: Camera Stream vs Image File -->
-            <div class="qr-mode-nav" role="tablist">
-                <button type="button" class="qr-mode-btn active" id="qr-tab-cam" onclick="switchQrScanMode('camera')" role="tab" aria-selected="true" aria-controls="qr-cam-section">
-                    <svg class="icon-svg" viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg> Live Camera Stream
-                </button>
-                <button type="button" class="qr-mode-btn" id="qr-tab-file" onclick="switchQrScanMode('file')" role="tab" aria-selected="false" aria-controls="qr-file-section">
-                    <svg class="icon-svg" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> Upload Image File
-                </button>
-            </div>
-
-            <!-- LIVE CAMERA SCANNER SECTION -->
-            <div id="qr-cam-section" style="display:block;">
-                <!-- Camera Controls Toolbar -->
-                <div style="display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:12px;">
-                    <div style="display:flex; gap:8px; align-items:center; flex:1; min-width:200px;">
-                        <label for="qr-camera-select" style="font-size:0.85rem; font-weight:600; color:var(--text-light); white-space:nowrap;">Camera:</label>
-                        <select id="qr-camera-select" aria-label="Select camera device" onchange="onQrCameraSelected(this.value)" style="flex:1; padding:8px 10px; font-size:0.85rem;">
-                            <option value="">Default (Rear Camera)</option>
-                        </select>
-                    </div>
-                    <div style="display:flex; gap:6px; align-items:center;">
-                        <button type="button" class="btn-subtle" id="qr-torch-btn" onclick="toggleQrTorch()" aria-label="Toggle flashlight" style="display:none; padding:8px 12px;">
-                            <svg class="icon-svg" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Torch
-                        </button>
-                        <button type="button" class="btn-subtle" id="qr-flip-btn" onclick="flipQrCamera()" aria-label="Switch front or back camera" style="display:none; padding:8px 12px;">
-                            <svg class="icon-svg" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Flip
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Live Camera Viewfinder Box -->
-                <div class="qr-reader-wrapper" id="qr-reader-wrapper">
-                    <!-- html5-qrcode mounts here -->
-                    <div id="qr-camera-stream" style="width:100%;"></div>
-
-                    <!-- Centered Reticle Visual Overlay -->
-                    <div class="qr-reticle-overlay" id="qr-reticle-overlay" style="display:none;" aria-hidden="true">
-                        <div class="qr-reticle-frame" id="qr-reticle-frame">
-                            <span class="qr-reticle-corner top-left"></span>
-                            <span class="qr-reticle-corner top-right"></span>
-                            <span class="qr-reticle-corner bottom-left"></span>
-                            <span class="qr-reticle-corner bottom-right"></span>
-                            <div class="qr-reticle-crosshair"></div>
-                            <div class="qr-reticle-laser" id="qr-reticle-laser"></div>
-                        </div>
-                        <div class="qr-reticle-hint" id="qr-reticle-hint">
-                            Align QR code within frame
-                        </div>
-                    </div>
-
-                    <!-- Compatibility placeholders -->
-                    <div class="qr-laser-line" id="qr-laser" style="display:none;"></div>
-                    <div class="qr-reticle-corners" id="qr-reticle" style="display:none;"></div>
-                    <div class="qr-reticle-bracket-tr" id="qr-bracket-tr" style="display:none;"></div>
-                    <div class="qr-reticle-bracket-bl" id="qr-bracket-bl" style="display:none;"></div>
-                    
-                    <div id="qr-cam-placeholder" style="width:100%; box-sizing:border-box; text-align:center; padding:35px 24px; color:#cbd5e1;">
-                        <div style="margin-bottom:10px;"><svg class="upload-icon-svg" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div>
-                        <div style="font-weight:700; font-size:1.1rem; margin-bottom:6px; color:#FAF8F5;">Camera Inactive</div>
-                        <div style="font-size:0.85rem; color:#A8A29E; max-width:300px; margin:0 auto 18px; line-height:1.45;">Grant camera access to start scanning QR codes in real time.</div>
-                        <button type="button" class="btn" onclick="startQrCamera()" style="width:auto; padding:10px 24px; font-size:0.92rem; white-space:nowrap;">
-                            <svg class="icon-svg" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg> Start Camera
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Camera Action Buttons -->
-                <div style="display:flex; gap:10px; margin-top:14px; justify-content:center;">
-                    <button type="button" class="btn" id="qr-start-btn" onclick="startQrCamera()" style="display:none; width:auto; padding:10px 24px;">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg> Start Camera
-                    </button>
-                    <button type="button" class="btn" id="qr-stop-btn" onclick="stopQrCamera()" style="display:none; width:auto; padding:10px 24px; background:var(--error); border-color:var(--text);">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/></svg> Stop Camera
-                    </button>
-                </div>
-                <div id="qr-cam-status" style="text-align:center; font-size:0.85rem; margin-top:8px; color:var(--text-light);"></div>
-            </div>
-
-            <!-- UPLOAD IMAGE SCANNER SECTION -->
-            <div id="qr-file-section" style="display:none;">
-                <div class="upload-box" style="margin-bottom:12px;">
-                    <input type="file" id="qr-file-input" accept="image/*" aria-label="Upload QR code image" onchange="scanQrFromInput(this.files[0])" />
-                    <div><svg class="upload-icon-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>
-                    <div><strong>Select or Drop QR Code Image</strong></div>
-                    <div class="upload-hint">Supports JPG, PNG, WebP, GIF, SVG or screenshots</div>
-                </div>
-
-                <div style="display:flex; gap:10px; justify-content:center; margin-bottom:14px;">
-                    <button type="button" class="btn-subtle" onclick="pasteQrFromClipboard()" style="padding:10px 16px;">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg> Paste Image from Clipboard
-                    </button>
-                </div>
-
-                <!-- Hidden file reader container for html5-qrcode -->
-                <div id="qr-file-reader-target" style="display:none;"></div>
-
-                <!-- Image Preview Container -->
-                <div id="qr-file-preview-box" style="display:none; text-align:center; background:rgba(0,0,0,0.03); border:1px dashed var(--glass-border); border-radius:6px; padding:15px; margin-top:10px;">
-                    <img id="qr-file-preview-img" style="max-width:100%; max-height:260px; border-radius:6px; box-shadow:var(--shadow);" alt="Uploaded QR Code Preview" />
-                </div>
-                <div id="qr-file-status" class="status"></div>
-            </div>
-
-            <!-- DECODED RESULT CARD -->
-            <div id="qr-scan-result" class="qr-result-card" style="display:none;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span style="font-weight:700; font-size:1rem; color:var(--text);">Decoded QR Code</span>
-                        <span id="qr-result-type-badge" class="qr-badge">TEXT</span>
-                    </div>
-                    <span id="qr-result-time" style="font-size:0.75rem; color:var(--text-light);">Just now</span>
-                </div>
-
-                <div id="qr-result-content" class="qr-decoded-text"></div>
-
-                <!-- Structured details (e.g. WiFi SSID & Password) -->
-                <div id="qr-structured-details" style="display:none; margin-bottom:12px; font-size:0.88rem; background:rgba(45,106,79,0.08); border:1px solid rgba(45,106,79,0.25); border-radius:6px; padding:10px 14px;"></div>
-
-                <!-- Result Action Buttons -->
-                <div id="qr-result-actions" style="display:flex; gap:8px; flex-wrap:wrap;">
-                    <button type="button" class="btn" id="qr-action-primary" onclick="executeQrPrimaryAction()" style="flex:1; min-width:140px; margin:0;">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy Text
-                    </button>
-                    <button type="button" class="btn-subtle" onclick="copyQrDecodedText()" style="padding:10px 14px;">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy
-                    </button>
-                    <button type="button" class="btn-subtle" onclick="searchQrOnWeb()" style="padding:10px 14px;">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Search
-                    </button>
-                    <button type="button" class="btn-subtle" onclick="openQrInGenerator()" style="padding:10px 14px;">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg> Customize / Recreate
-                    </button>
-                    <button type="button" class="btn-subtle" onclick="resetQrScanResult()" style="padding:10px 14px;">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> Scan Another
-                    </button>
-                </div>
-            </div>
-
-            <!-- SCAN HISTORY SECTION -->
-            <div id="qr-history-container" style="margin-top:24px;">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                    <h4 style="margin:0; font-size:0.95rem; color:var(--text); display:flex; align-items:center; gap:6px;">
-                        <svg class="icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> Recent Scans
-                    </h4>
-                    <button type="button" class="btn-subtle" onclick="clearQrScanHistory()" style="padding:4px 8px; font-size:0.75rem;">Clear History</button>
-                </div>
-                <div id="qr-history-list"></div>
-            </div>
         </div>
 
         <!-- CALCULATORS -->
@@ -6021,55 +5696,6 @@
                 <button class="btn" aria-label="Clear text" style="flex: 1; background: var(--surface); border: 1px solid var(--text); color: var(--text);" onclick="document.getElementById('wc-input').value=''; analyzeText();"><svg class="icon-svg" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Clear</button>
                 <button class="btn" aria-label="Copy text to clipboard" style="flex: 2;" onclick="copyWcText()"><svg class="icon-svg" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copy Text</button>
             </div>
-        </div>
-
-        <!-- JSON FORMATTER -->
-        <div id="jsonformat" class="tool-panel">
-            <h3><span class="emoji"><svg class="icon-svg" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span> JSON Formatter & Validator</h3>
-            <textarea id="json-input" aria-label="JSON input string" placeholder="Paste JSON here..." style="width: 100%; height: 160px; font-family: 'JetBrains Mono', monospace;"></textarea>
-            <div style="display: flex; gap: 10px; margin: 10px 0;">
-                <button class="btn" onclick="formatJson()" aria-label="Format JSON">Format</button>
-                <button class="btn" onclick="minifyJson()" aria-label="Minify JSON" style="background: var(--surface); color: var(--text);">Minify</button>
-                <button class="btn" onclick="copyJson()" aria-label="Copy formatted JSON" style="background: var(--surface); color: var(--text);">Copy</button>
-            </div>
-            <div id="json-status" class="status"></div>
-            <textarea id="json-output" aria-label="Formatted JSON output" readonly style="width: 100%; height: 200px; display: none; font-family: 'JetBrains Mono', monospace; border: 1px solid var(--success);"></textarea>
-        </div>
-
-        <!-- BASE64 -->
-        <div id="base64" class="tool-panel">
-            <h3><span class="emoji"><svg class="icon-svg" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span> Base64 Encoder / Decoder</h3>
-            <textarea id="b64-input" aria-label="Text or Base64 string input" placeholder="Enter text or Base64 string..." style="width: 100%; height: 140px; font-family: 'JetBrains Mono', monospace;"></textarea>
-            <div style="display: flex; gap: 10px; margin: 10px 0;">
-                <button class="btn" onclick="encodeBase64()" aria-label="Encode to Base64">Encode</button>
-                <button class="btn" onclick="decodeBase64()" aria-label="Decode from Base64" style="background: var(--surface); color: var(--text);">Decode</button>
-                <button class="btn" onclick="copyBase64()" aria-label="Copy Base64 output" style="background: var(--surface); color: var(--text);">Copy</button>
-            </div>
-            <div id="b64-status" class="status"></div>
-            <textarea id="b64-output" aria-label="Base64 output result" readonly style="width: 100%; height: 140px; display: none; font-family: 'JetBrains Mono', monospace; border: 1px solid var(--success);"></textarea>
-        </div>
-
-        <!-- MARKDOWN TO HTML -->
-        <div id="md2html" class="tool-panel">
-            <h3><span class="emoji"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span> Markdown to HTML Converter</h3>
-            <textarea id="md-input" aria-label="Markdown text input" placeholder="Enter Markdown here..." style="width: 100%; height: 160px; font-family: 'JetBrains Mono', monospace;"></textarea>
-            <div style="display: flex; gap: 10px; margin: 10px 0;">
-                <button class="btn" onclick="convertMd()" aria-label="Convert Markdown">Convert</button>
-                <button class="btn" onclick="copyHtml()" aria-label="Copy converted output" style="background: var(--surface); color: var(--text);">Copy</button>
-            </div>
-            <div id="md-status" class="status"></div>
-            <textarea id="md-output" aria-label="Converted HTML output" readonly style="width: 100%; height: 160px; display: none; font-family: 'JetBrains Mono', monospace;"></textarea>
-        </div>
-
-        <!-- LOREM IPSUM -->
-        <div id="lorem" class="tool-panel">
-            <h3><span class="emoji"><svg class="icon-svg" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span> Lorem Ipsum Generator</h3>
-            <div class="options">
-                <label for="lorem-count">Paragraphs:</label>
-                <input type="number" id="lorem-count" aria-label="Number of lorem ipsum paragraphs" value="3" min="1" max="20" style="width: 80px;" />
-                <button class="btn" onclick="generateLorem()" aria-label="Generate lorem ipsum text" style="width: auto; padding: 10px 20px;">Generate</button>
-            </div>
-            <textarea id="lorem-output" aria-label="Generated lorem ipsum text" readonly style="width: 100%; height: 200px; display: none; line-height: 1.6; margin-top: 10px;"></textarea>
         </div>
 
         <!-- SETTINGS PANEL -->
@@ -6205,7 +5831,7 @@
                     <div class="settings-row">
                         <div class="settings-info">
                             <div class="settings-label">1010 Tools Suite</div>
-                            <div class="settings-desc">High-speed offline-first PDF, Image, Converter and Developer utilities</div>
+                            <div class="settings-desc">High-speed offline-first PDF, Image, Converter and Utility tools</div>
                         </div>
                         <div class="settings-control">
                             <span id="settingsAppVersion" style="font-size: 0.82rem; font-weight: 600; font-family: 'JetBrains Mono', monospace; color: var(--text-muted);"></span>
@@ -6240,6 +5866,7 @@
         // COMPREHENSIVE THEME HANDLING & PERSISTENCE ENGINE
         // ==========================================================================
         const THEME_STORAGE_KEY = 'theme';
+        const THEME_DEFAULT_LIGHT_FLAG = 'theme_default_light_v1';
 
         function getStoredTheme() {
             try {
@@ -6259,11 +5886,6 @@
         }
 
         function getSystemPreferredTheme() {
-            try {
-                if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                    return 'dark';
-                }
-            } catch (_) {}
             return 'light';
         }
 
@@ -6363,28 +5985,22 @@
 
         // Initialize Theme immediately on script evaluation
         (function initThemeEngine() {
+            try {
+                if (!localStorage.getItem(THEME_DEFAULT_LIGHT_FLAG)) {
+                    localStorage.setItem(THEME_STORAGE_KEY, 'light');
+                    localStorage.setItem(THEME_DEFAULT_LIGHT_FLAG, '1');
+                }
+            } catch (_) {}
             const saved = getStoredTheme();
-            const initialTheme = saved ? saved : getSystemPreferredTheme();
+            const initialTheme = (saved === 'dark') ? 'dark' : 'light';
             applyTheme(initialTheme, false, false);
 
             // Cross-tab and cross-session storage synchronization
             window.addEventListener('storage', (e) => {
-                if (e.key === THEME_STORAGE_KEY && e.newValue) {
+                if (e.key === THEME_STORAGE_KEY && (e.newValue === 'dark' || e.newValue === 'light')) {
                     applyTheme(e.newValue, false, true);
                 }
             });
-
-            // System color-scheme change listener if user hasn't explicitly set theme
-            try {
-                const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-                if (mediaQuery && typeof mediaQuery.addEventListener === 'function') {
-                    mediaQuery.addEventListener('change', (e) => {
-                        if (!getStoredTheme()) {
-                            applyTheme(e.matches ? 'dark' : 'light', false);
-                        }
-                    });
-                }
-            } catch (_) {}
         })();
 
         // Mobile Menu Helpers
@@ -6443,35 +6059,37 @@
             // Utilities
             { id: 'rename', title: 'Batch Rename Files', displayTitle: 'Batch<br>Rename', category: 'Utilities', cat: 'utility', format: '.ZIP', icon: '<svg viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>', desc: 'Rename lists of files with custom prefixes, suffixes, and counter patterns.' },
             { id: 'qrcode', title: 'QR Code Suite', displayTitle: 'QR Code<br>Suite', category: 'Utilities', cat: 'utility', format: 'PNG / UPI', icon: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>', desc: 'Generate customized QR codes for URLs, UPI payments, WiFi, and emails.', badge: 'Popular', isConverter: true },
-            { id: 'qrscan', title: 'Scan QR Code', displayTitle: 'Scan<br>QR Code', category: 'Utilities', cat: 'utility', format: 'LIVE / IMG', icon: '<svg viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>', desc: 'Real-time live camera scanner or instant decoding from uploaded pictures.', badge: 'Camera' },
             { id: 'calculators', title: 'Calculators Hub', displayTitle: 'Calculators<br>Hub', category: 'Utilities', cat: 'utility', format: '6 TOOLS', icon: '<svg viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="16" y1="14" x2="16" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg>', desc: 'Mega hub of financial EMI, BMI, age, discount, percentage, and tip calculators.' },
             { id: 'passgen', title: 'Password Generator', displayTitle: 'Password<br>Generator', category: 'Utilities', cat: 'utility', format: 'CRYPTO', icon: '<svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>', desc: 'Generate secure, uncrackable cryptographic passwords and passphrases.' },
-            { id: 'wordcount', title: 'Word & Text Counter', displayTitle: 'Word & Text<br>Counter', category: 'Utilities', cat: 'utility', format: 'TXT', icon: '<svg viewBox="0 0 24 24"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>', desc: 'Count words, characters, sentences, reading time, and keyword stats.' },
-
-            // Developer Tools
-            { id: 'jsonformat', title: 'JSON Formatter & Validator', displayTitle: 'JSON<br>Formatter', category: 'Developer Tools', cat: 'dev', format: '.JSON', icon: '<svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>', desc: 'Prettify, minify, validate syntax, and inspect JSON data structures.' },
-            { id: 'base64', title: 'Base64 Tool', displayTitle: 'Base64<br>Tool', category: 'Developer Tools', cat: 'dev', format: 'UTF-8 / B64', icon: '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>', desc: 'Convert text and binary files to and from standard Base64 representation.', isConverter: true },
-            { id: 'md2html', title: 'Markdown to HTML', displayTitle: 'Markdown<br>to HTML', category: 'Developer Tools', cat: 'dev', format: 'MD → HTML', icon: '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>', desc: 'Interactive Markdown editor with live preview, styling, and HTML export.', isConverter: true, badge: 'Converter' },
-            { id: 'lorem', title: 'Lorem Ipsum Generator', displayTitle: 'Lorem Ipsum<br>Generator', category: 'Developer Tools', cat: 'dev', format: 'COPY', icon: '<svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>', desc: 'Generate dummy placeholder text paragraphs, sentences, and words.' }
+            { id: 'wordcount', title: 'Word & Text Counter', displayTitle: 'Word & Text<br>Counter', category: 'Utilities', cat: 'utility', format: 'TXT', icon: '<svg viewBox="0 0 24 24"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>', desc: 'Count words, characters, sentences, reading time, and keyword stats.' }
         ];
         window.ALL_TOOLS_CATALOG = ALL_TOOLS_CATALOG;
 
         // Favorites Management System
         const FAVORITES_STORAGE_KEY = '1010_favorite_tools';
-        const DEFAULT_FAVORITES = ['compress', 'merge', 'qrscan', 'split'];
+        const DEFAULT_FAVORITES = ['compress', 'merge', 'qrcode', 'split'];
 
         function getFavoriteTools() {
+            const validIds = new Set(ALL_TOOLS_CATALOG.map(t => t.id));
             try {
                 const stored = localStorage.getItem(FAVORITES_STORAGE_KEY);
                 if (stored) {
                     const parsed = JSON.parse(stored);
-                    if (Array.isArray(parsed)) return parsed;
+                    if (Array.isArray(parsed)) {
+                        const filtered = parsed.filter(id => validIds.has(id));
+                        if (filtered.length !== parsed.length) {
+                            try {
+                                localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(filtered));
+                            } catch (_) {}
+                        }
+                        return filtered;
+                    }
                 }
             } catch (_) {}
             try {
                 localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(DEFAULT_FAVORITES));
             } catch (_) {}
-            return DEFAULT_FAVORITES;
+            return DEFAULT_FAVORITES.slice();
         }
 
         function isToolFavorite(toolId) {
@@ -7113,13 +6731,6 @@
                     recordRecentTool(id);
                 }
 
-                // Stop QR camera when navigating away from QR scanner
-                if (id !== 'qrscan' && typeof stopQrCamera === 'function') {
-                    try { stopQrCamera(); } catch (_) {}
-                }
-                if (id === 'qrscan' && typeof initQrScannerTool === 'function') {
-                    try { initQrScannerTool(); } catch (_) {}
-                }
                 if (id === 'qrcode' && typeof updateQrPreview === 'function') {
                     setTimeout(() => { try { updateQrPreview(); } catch (_) {} }, 50);
                 }
@@ -7253,6 +6864,10 @@
                     return true;
                 }
 
+                if (window.PdfEditorStudio && typeof window.PdfEditorStudio.handleBack === 'function' && window.PdfEditorStudio.handleBack()) {
+                    return true;
+                }
+
                 if (window.PassportStudio && typeof window.PassportStudio.handleBack === 'function' && window.PassportStudio.handleBack()) {
                     return true;
                 }
@@ -7347,39 +6962,6 @@
             }
         }
 
-        // Developer tools helper functions
-        function formatJson() {
-            try {
-                const val = document.getElementById('json-input').value.trim();
-                if (!val) return;
-                const parsed = JSON.parse(val);
-                const out = document.getElementById('json-output');
-                out.value = JSON.stringify(parsed, null, 4);
-                out.style.display = 'block';
-                document.getElementById('json-status').style.display = 'none';
-            } catch (e) {
-                const s = document.getElementById('json-status');
-                s.className = 'status error';
-                s.innerText = 'Invalid JSON: ' + e.message;
-            }
-        }
-
-        function minifyJson() {
-            try {
-                const val = document.getElementById('json-input').value.trim();
-                if (!val) return;
-                const parsed = JSON.parse(val);
-                const out = document.getElementById('json-output');
-                out.value = JSON.stringify(parsed);
-                out.style.display = 'block';
-                document.getElementById('json-status').style.display = 'none';
-            } catch (e) {
-                const s = document.getElementById('json-status');
-                s.className = 'status error';
-                s.innerText = 'Invalid JSON: ' + e.message;
-            }
-        }
-
         // Safe Clipboard Copy Helper
         function safeCopyText(text, alertMsg) {
             if (!text) return;
@@ -7408,106 +6990,6 @@
                 if (alertMsg) alert(alertMsg);
             } catch (err) {
                 console.warn('Fallback copy error:', err);
-            }
-        }
-
-        function copyJson() {
-            try {
-                const out = document.getElementById('json-output');
-                if (out && out.value) {
-                    safeCopyText(out.value, 'Copied to clipboard!');
-                }
-            } catch (err) {
-                console.error('Error in copyJson:', err);
-            }
-        }
-
-        function encodeBase64() {
-            try {
-                const val = document.getElementById('b64-input').value;
-                const encoded = btoa(unescape(encodeURIComponent(val)));
-                const out = document.getElementById('b64-output');
-                out.value = encoded;
-                out.style.display = 'block';
-                document.getElementById('b64-status').style.display = 'none';
-            } catch (e) {
-                const s = document.getElementById('b64-status');
-                s.className = 'status error';
-                s.innerText = 'Error: ' + e.message;
-            }
-        }
-
-        function decodeBase64() {
-            try {
-                const val = document.getElementById('b64-input').value.trim();
-                const decoded = decodeURIComponent(escape(atob(val)));
-                const out = document.getElementById('b64-output');
-                out.value = decoded;
-                out.style.display = 'block';
-                document.getElementById('b64-status').style.display = 'none';
-            } catch (e) {
-                const s = document.getElementById('b64-status');
-                s.className = 'status error';
-                s.innerText = 'Invalid Base64 string.';
-            }
-        }
-
-        function copyBase64() {
-            try {
-                const out = document.getElementById('b64-output');
-                if (out && out.value) {
-                    safeCopyText(out.value, 'Copied to clipboard!');
-                }
-            } catch (err) {
-                console.error('Error in copyBase64:', err);
-            }
-        }
-
-        function convertMd() {
-            try {
-                const input = document.getElementById('md-input').value;
-                let html = input
-                    .replace(/^### (.*$)/gim, '<h3>$1</h3>')
-                    .replace(/^## (.*$)/gim, '<h2>$1</h2>')
-                    .replace(/^# (.*$)/gim, '<h1>$1</h1>')
-                    .replace(/^> (.*$)/gim, '<blockquote>$1</blockquote>')
-                    .replace(/\*\*(.*)\*\*/gim, '<strong>$1</strong>')
-                    .replace(/\*(.*)\*/gim, '<i>$1</i>')
-                    .replace(/\n/g, '<br />');
-
-                const out = document.getElementById('md-output');
-                if (out) {
-                    out.value = html;
-                    out.style.display = 'block';
-                }
-            } catch (err) {
-                console.error('Error in convertMd:', err);
-            }
-        }
-
-        function copyHtml() {
-            try {
-                const out = document.getElementById('md-output');
-                if (out && out.value) {
-                    safeCopyText(out.value, 'Copied HTML!');
-                }
-            } catch (err) {
-                console.error('Error in copyHtml:', err);
-            }
-        }
-
-        function generateLorem() {
-            try {
-                const count = parseInt(document.getElementById('lorem-count').value) || 3;
-                const text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.";
-                const res = Array(count).fill(text).join('\n\n');
-                const out = document.getElementById('lorem-output');
-                if (out) {
-                    out.value = res;
-                    out.style.display = 'block';
-                }
-            } catch (err) {
-                console.error('Error in generateLorem:', err);
             }
         }
 
@@ -7782,21 +7264,18 @@
                 const imgCount = ALL_TOOLS_CATALOG.filter(t => t.cat === 'image').length;
                 const convCount = ALL_TOOLS_CATALOG.filter(t => t.isConverter === true).length;
                 const utCount = ALL_TOOLS_CATALOG.filter(t => t.cat === 'utility').length;
-                const devCount = ALL_TOOLS_CATALOG.filter(t => t.cat === 'dev').length;
 
                 const cAll = document.getElementById('count-all');
                 const cPdf = document.getElementById('count-pdf');
                 const cImg = document.getElementById('count-image');
                 const cConv = document.getElementById('count-converter');
                 const cUt = document.getElementById('count-utility');
-                const cDev = document.getElementById('count-dev');
 
                 if (cAll) cAll.innerText = allCount;
                 if (cPdf) cPdf.innerText = pdfCount;
                 if (cImg) cImg.innerText = imgCount;
                 if (cConv) cConv.innerText = convCount;
                 if (cUt) cUt.innerText = utCount;
-                if (cDev) cDev.innerText = devCount;
 
                 updateBottomNavState('home');
             } catch (initErr) {
@@ -7804,10 +7283,52 @@
             }
         }
 
+        // Exact pixel-width measurement for Floating Expandable Pill Navbar labels (no dead delay)
+        function measureBottomNavLabels() {
+            const labels = document.querySelectorAll('#lockedBottomNav .bottom-nav-label');
+            if (!labels || !labels.length) return;
+            labels.forEach((label) => {
+                let w = label.scrollWidth || 0;
+                if (typeof document.createRange === 'function') {
+                    try {
+                        const range = document.createRange();
+                        range.selectNodeContents(label);
+                        const rect = range.getBoundingClientRect();
+                        if (rect && rect.width > w) w = rect.width;
+                    } catch (_) {}
+                }
+                if (w > 0) {
+                    label.style.setProperty('--label-w', (Math.ceil(w) + 2) + 'px');
+                }
+            });
+        }
+        window.measureBottomNavLabels = measureBottomNavLabels;
+
+        let _navResizeRaf = 0;
+        function scheduleBottomNavMeasure() {
+            if (_navResizeRaf) return;
+            const raf = typeof requestAnimationFrame === 'function'
+                ? requestAnimationFrame
+                : (cb) => setTimeout(cb, 16);
+            _navResizeRaf = raf(() => {
+                _navResizeRaf = 0;
+                measureBottomNavLabels();
+            });
+        }
+
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initHomeDashboard);
+            document.addEventListener('DOMContentLoaded', () => {
+                initHomeDashboard();
+                measureBottomNavLabels();
+            });
         } else {
             initHomeDashboard();
+            measureBottomNavLabels();
+        }
+        window.addEventListener('load', measureBottomNavLabels);
+        window.addEventListener('resize', scheduleBottomNavMeasure, { passive: true });
+        if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+            document.fonts.ready.then(measureBottomNavLabels).catch(() => {});
         }
 
         // Register Service Worker only on supported web origins (prevent file:// errors)
